@@ -28,6 +28,19 @@ udivmod128 :: proc "c" (a, b: u128, rem: ^u128) -> u128 {
 
 @(private, require_results)
 _udivmod128_wide :: #force_no_inline proc "contextless" (a, b: u128) -> (q, r: u128) {
+	when ODIN_ARCH == .xtensa {
+		// Avoid a compiler-generated __multi3 dependency in the runtime helper.
+		// Keep the 129th remainder bit explicitly while shifting modulo 2^128.
+		for bit := 127; bit >= 0; bit -= 1 {
+			carry := r >> 127
+			r = r<<1 | (a>>uint(bit))&1
+			if carry != 0 || r >= b {
+				r -= b
+				q |= u128(1)<<uint(bit)
+			}
+		}
+		return
+	}
 	n_lo, n_hi := u64(a), u64(a >> 64)
 	d_lo, d_hi := u64(b), u64(b >> 64)
 

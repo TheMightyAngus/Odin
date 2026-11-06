@@ -251,29 +251,31 @@ shift_right :: proc(a: ^Decimal, k: uint) {
 }
 
 import "base:runtime"
-println :: proc(args: ..any) {
-	for arg, i in args {
-		if i != 0 {
-			runtime.print_string(" ")
+when !ODIN_NO_RTTI {
+	println :: proc(args: ..any) {
+		for arg, i in args {
+			if i != 0 {
+				runtime.print_string(" ")
+			}
+			switch v in arg {
+			case string:  runtime.print_string(v)
+			case rune:    runtime.print_rune(v)
+			case int:     runtime.print_int(v)
+			case uint:    runtime.print_uint(v)
+			case u8:      runtime.print_u64(u64(v))
+			case u16:     runtime.print_u64(u64(v))
+			case u32:     runtime.print_u64(u64(v))
+			case u64:     runtime.print_u64(v)
+			case i8:      runtime.print_i64(i64(v))
+			case i16:     runtime.print_i64(i64(v))
+			case i32:     runtime.print_i64(i64(v))
+			case i64:     runtime.print_i64(v)
+			case uintptr: runtime.print_uintptr(v)
+			case bool:    runtime.print_string("true" if v else "false")
+			}
 		}
-		switch v in arg {
-		case string:  runtime.print_string(v)
-		case rune:    runtime.print_rune(v)
-		case int:     runtime.print_int(v)
-		case uint:    runtime.print_uint(v)
-		case u8:      runtime.print_u64(u64(v))
-		case u16:     runtime.print_u64(u64(v))
-		case u32:     runtime.print_u64(u64(v))
-		case u64:     runtime.print_u64(v)
-		case i8:      runtime.print_i64(i64(v))
-		case i16:     runtime.print_i64(i64(v))
-		case i32:     runtime.print_i64(i64(v))
-		case i64:     runtime.print_i64(v)
-		case uintptr: runtime.print_uintptr(v)
-		case bool:    runtime.print_string("true" if v else "false")
-		}
+		runtime.print_string("\n")
 	}
-	runtime.print_string("\n")
 }
 
 @(private="file")

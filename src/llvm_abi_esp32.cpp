@@ -44,8 +44,11 @@ namespace lbAbiEsp32 {
 		if (build_context.metrics.arch == TargetArch_riscv32) ret = rv32(c, return_type, nullptr);
 		else if (lb_sizeof(return_type) <= 4) {
 			ret = aggregate(return_type) ? lb_arg_type_indirect(return_type, nullptr) : lb_arg_type_direct(return_type);
+		} else if (lb_sizeof(return_type) > 16) {
+			ret = lb_arg_type_indirect(return_type, nullptr);
 		} else {
-			int registers = 4;
+			// Return alignment does not consume argument-register padding.
+			int registers = 6;
 			ret = xtensa(c, return_type, &registers, nullptr);
 		}
 		if (ret.kind == lbArg_Indirect) {
