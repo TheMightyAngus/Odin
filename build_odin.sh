@@ -16,7 +16,7 @@ LDFLAGS="$LDFLAGS -pthread -lm"
 OS_ARCH="$(uname -m)"
 OS_NAME="$(uname -s)"
 
-if [ -d ".git" ] && [ -n "$(command -v git)" ]; then
+if [ -e ".git" ] && [ -n "$(command -v git)" ]; then
 	# Counter the user's git config to show the signature in logs.
 	gitnosig="-c log.showSignature=false"
 	GIT_SHA=$(git $gitnosig show --pretty='%h' --no-patch --no-notes HEAD)
@@ -31,6 +31,25 @@ error() {
 	printf "ERROR: %s\n" "$1"
 	exit 1
 }
+
+# Xtensa is provided by Espressif LLVM, whose shared library has no host backend.
+# Keep a same-revision companion beside the ordinary native SDK compiler.
+if [ "${1:-}" = "esp32" ]; then
+	[ "$OS_NAME" = "Linux" ] || error "The ESP32 companion build currently supports Linux"
+	[ -n "$LLVM_CONFIG" ] || error "Set LLVM_CONFIG to Espressif LLVM 19 llvm-config"
+	[ "$($LLVM_CONFIG --version)" = "19.1.2" ] || error "ESP32 requires Espressif LLVM 19.1.2"
+	mkdir -p build/esp32
+	: ${CXX=clang++}
+	# Additional runtime dependencies may be placed in build/esp32 on hosts which
+	# do not provide the SONAMEs required by Espressif's binary distribution.
+	$CXX src/main.cpp src/libtommath.cpp $DISABLED_WARNINGS $CPPFLAGS $CXXFLAGS \
+		-DODIN_ESP32_ONLY -O2 -std=c++17 -I"$($LLVM_CONFIG --includedir)" \
+		-L"$($LLVM_CONFIG --libdir)" -l:libLLVM.so.19.1 \
+		-Lbuild/esp32 -Wl,-rpath-link,build/esp32 \
+		-Wl,--disable-new-dtags,-rpath,'$ORIGIN' $LDFLAGS -ldl -o build/esp32/odin
+	cp "$($LLVM_CONFIG --libdir)/libLLVM.so.19.1" build/esp32/
+	exit 0
+fi
 
 # Brew advises people not to add llvm to their $PATH, so try and use brew to find it.
 if [ -z "$LLVM_CONFIG" ] &&  [ -n "$(command -v brew)" ]; then

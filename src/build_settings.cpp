@@ -58,6 +58,8 @@ enum TargetArchKind : u16 {
 	TargetArch_wasm32,
 	TargetArch_wasm64p32,
 	TargetArch_riscv64,
+	TargetArch_riscv32,
+	TargetArch_xtensa,
 
 	TargetArch_COUNT,
 };
@@ -71,6 +73,8 @@ gb_global String target_arch_names[TargetArch_COUNT] = {
 	str_lit("wasm32"),
 	str_lit("wasm64p32"),
 	str_lit("riscv64"),
+	str_lit("riscv32"),
+	str_lit("xtensa"),
 };
 
 enum TargetEndianKind : u8 {
@@ -977,7 +981,21 @@ struct NamedTargetMetrics {
 	TargetMetrics *metrics;
 };
 
+gb_global TargetMetrics target_freestanding_riscv32 = {
+	TargetOs_freestanding, TargetArch_riscv32, 4, 4, 8, 4,
+	str_lit("riscv32-unknown-none-elf"),
+};
+gb_global TargetMetrics target_freestanding_xtensa = {
+	TargetOs_freestanding, TargetArch_xtensa, 4, 4, 8, 4,
+	str_lit("xtensa-esp-unknown-elf"),
+};
+
 gb_global NamedTargetMetrics named_targets[] = {
+	{str_lit("freestanding_riscv32"), &target_freestanding_riscv32},
+	{str_lit("freestanding_esp32c3"), &target_freestanding_riscv32},
+	{str_lit("freestanding_esp32c6"), &target_freestanding_riscv32},
+	{str_lit("freestanding_xtensa"), &target_freestanding_xtensa},
+	{str_lit("freestanding_esp32"), &target_freestanding_xtensa},
 	{ str_lit("darwin_amd64"),        &target_darwin_amd64   },
 	{ str_lit("darwin_arm64"),        &target_darwin_arm64   },
 

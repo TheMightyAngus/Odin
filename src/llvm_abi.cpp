@@ -135,7 +135,7 @@ gb_internal LLVMTypeRef lb_function_type_to_llvm_raw(lbFunctionType *ft, bool is
 			args[arg_index++] = arg_type;
 		} else if (arg->kind == lbArg_Indirect) {
 			if (ft->multiple_return_original_type == nullptr || i < ft->original_arg_count) {
-				GB_ASSERT(!lb_is_type_kind(arg->type, LLVMPointerTypeKind));
+				GB_ASSERT(arg->is_byval || !lb_is_type_kind(arg->type, LLVMPointerTypeKind));
 			}
 			args[arg_index++] = LLVMPointerType(arg->type, 0);
 		} else if (arg->kind == lbArg_Ignore) {
@@ -2698,6 +2698,8 @@ namespace lbAbiRiscv64 {
 }
 
 
+#include "llvm_abi_esp32.cpp"
+
 gb_internal LB_ABI_INFO(lb_get_abi_info_internal) {
 	LLVMContextRef c = m->ctx;
 
@@ -2748,6 +2750,9 @@ gb_internal LB_ABI_INFO(lb_get_abi_info_internal) {
 		return lbAbiWasm::abi_info(m, arg_types, arg_count, return_type, return_is_defined, return_is_tuple, calling_convention, original_type);
 	case TargetArch_wasm64p32:
 		return lbAbiWasm::abi_info(m, arg_types, arg_count, return_type, return_is_defined, return_is_tuple, calling_convention, original_type);
+	case TargetArch_riscv32:
+	case TargetArch_xtensa:
+		return lbAbiEsp32::abi_info(m, arg_types, arg_count, return_type, return_is_defined, return_is_tuple, calling_convention, original_type);
 	case TargetArch_riscv64:
 		return lbAbiRiscv64::abi_info(m, arg_types, arg_count, return_type, return_is_defined, return_is_tuple, calling_convention, original_type);
 	}

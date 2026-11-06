@@ -33,6 +33,8 @@
 
 gb_internal String get_default_microarchitecture() {
 	String default_march = str_lit("generic");
+	if (build_context.metrics.arch == TargetArch_riscv32) return str_lit("generic-rv32");
+	if (build_context.metrics.arch == TargetArch_xtensa) return str_lit("esp32");
 	if (build_context.metrics.arch == TargetArch_amd64) {
 		// NOTE(bill): x86-64-v2 is more than enough for everyone
 		//
@@ -73,6 +75,19 @@ gb_internal String get_final_microarchitecture() {
 
 gb_internal String get_default_features() {
 	BuildContext *bc = &build_context;
+	if (bc->metrics.arch == TargetArch_riscv32 || bc->metrics.arch == TargetArch_xtensa) {
+		String features = bc->metrics.arch == TargetArch_riscv32
+			? (selected_target_metrics && selected_target_metrics->name == str_lit("freestanding_esp32c6")
+				? str_lit("m,a,c,zicsr,zifencei") : str_lit("m,c,zicsr,zifencei"))
+			: target_features_list[TargetArch_xtensa];
+		if (bc->target_features_string.len > 0) {
+			bc->target_features_string = concatenate3_strings(permanent_allocator(), features, str_lit(","), bc->target_features_string);
+		} else {
+			bc->target_features_string = features;
+		}
+		return features;
+	}
+
 
 	if (bc->microarch == str_lit("native")) {
 		String features = make_string_c(LLVMGetHostCPUFeatures());
@@ -3596,6 +3611,20 @@ gb_internal bool lb_generate_code(lbGenerator *gen) {
 	}
 #endif
 
+#if defined(ODIN_ESP32_ONLY)
+	if (build_context.metrics.arch == TargetArch_xtensa) {
+		LLVMInitializeXtensaTargetInfo(); LLVMInitializeXtensaTarget();
+		LLVMInitializeXtensaTargetMC(); LLVMInitializeXtensaAsmPrinter();
+		LLVMInitializeXtensaAsmParser(); LLVMInitializeXtensaDisassembler();
+	} else if (build_context.metrics.arch == TargetArch_riscv32) {
+		LLVMInitializeRISCVTargetInfo(); LLVMInitializeRISCVTarget();
+		LLVMInitializeRISCVTargetMC(); LLVMInitializeRISCVAsmPrinter();
+		LLVMInitializeRISCVAsmParser(); LLVMInitializeRISCVDisassembler();
+	} else {
+		gb_printf_err("This compiler build emits only freestanding ESP32/RV32 objects; use the native SDK for host builds\n");
+		gb_exit(1);
+	}
+#else
 	switch (build_context.metrics.arch) {
 	case TargetArch_amd64: 
 	case TargetArch_i386:
@@ -3623,6 +3652,7 @@ gb_internal bool lb_generate_code(lbGenerator *gen) {
 		LLVMInitializeWebAssemblyAsmParser();
 		LLVMInitializeWebAssemblyDisassembler();
 		break;
+	case TargetArch_riscv32:
 	case TargetArch_riscv64:
 		LLVMInitializeRISCVTargetInfo();
 		LLVMInitializeRISCVTarget();
@@ -3639,12 +3669,17 @@ gb_internal bool lb_generate_code(lbGenerator *gen) {
 		LLVMInitializeARMAsmParser();
 		LLVMInitializeARMDisassembler();
 		break;
+	case TargetArch_xtensa:
+		gb_printf_err("Xtensa emission requires the Espressif LLVM compiler build\n");
+		gb_exit(1);
 	default:
 		GB_PANIC("Unimplemented LLVM target initialization");
 		break;
 	}
 
 	
+#endif
+
 	if (build_context.microarch == "native") {
 		LLVMInitializeNativeTarget();
 	}

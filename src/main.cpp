@@ -4252,6 +4252,44 @@ int main(int arg_count, char const **arg_ptr) {
 		return 1;
 	}
 
+#if defined(ODIN_ESP32_ONLY)
+	// A native frontend may only delegate to a companion from its own SDK revision.
+	for (int i = 2; i < arg_count; i++) {
+		if (strncmp(arg_ptr[i], "-esp32-sdk:", 11) != 0) continue;
+		if (strcmp(arg_ptr[i]+11, GIT_SHA) != 0) {
+			gb_printf_err("ESP32 companion revision differs from native SDK; rebuild build/esp32/odin\n");
+			return 1;
+		}
+		for (int j = i; j < arg_count-1; j++) arg_ptr[j] = arg_ptr[j+1];
+		arg_count--;
+		break;
+	}
+#endif
+#if defined(GB_SYSTEM_LINUX) && !defined(ODIN_ESP32_ONLY)
+	// The canonical SDK dispatches explicit Xtensa targets to its own backend,
+	// built from this revision with Espressif LLVM. No PATH fallback is used.
+	char const *esp_target = nullptr;
+	for (int i = 2; i < arg_count; i++) {
+		if (strncmp(arg_ptr[i], "-target:", 8) == 0) esp_target = arg_ptr[i]+8;
+	}
+	if (esp_target && (strcmp(esp_target, "freestanding_esp32") == 0 || strcmp(esp_target, "freestanding_xtensa") == 0)) {
+		String companion = get_fullpath_relative(heap_allocator(), odin_root_dir(), str_lit("build/esp32/odin"), nullptr);
+		char *path = alloc_cstring(heap_allocator(), companion);
+		if (!gb_file_exists(path)) {
+			gb_printf_err("Xtensa requires the same-revision Espressif LLVM companion at %s; build it before requesting this target\n", path);
+			return 1;
+		}
+		setenv("ODIN_ROOT", alloc_cstring(heap_allocator(), odin_root_dir()), 1);
+		char **argv = cast(char **)calloc(arg_count+2, sizeof(char *));
+		for (int i = 0; i < arg_count; i++) argv[i] = cast(char *)arg_ptr[i];
+		argv[0] = path;
+		argv[arg_count] = cast(char *)"-esp32-sdk:" GIT_SHA;
+		execv(path, argv);
+		gb_printf_err("Cannot execute Xtensa backend companion: %s\n", strerror(errno));
+		return 1;
+	}
+#endif
+
 	TIME_SECTION("init default library collections");
 	array_init(&library_collections, heap_allocator());
 	// NOTE(bill): 'core' cannot be (re)defined by the user

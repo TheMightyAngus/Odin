@@ -2957,6 +2957,9 @@ gb_internal i64 target_max_atomic_size(void) {
 	case TargetArch_arm32:
 	case TargetArch_riscv64:
 		return 8;
+	case TargetArch_riscv32:
+	case TargetArch_xtensa:
+		return 4;
 	}
 	return build_context.ptr_size;
 }

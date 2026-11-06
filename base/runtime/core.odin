@@ -638,6 +638,8 @@ ALL_ODIN_ARCH_TYPES :: Odin_Arch_Types{
 	.wasm32,
 	.wasm64p32,
 	.riscv64,
+	.riscv32,
+	.xtensa,
 }
 
 /*
