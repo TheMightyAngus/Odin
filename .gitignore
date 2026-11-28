@@ -323,3 +323,5 @@ build/
 cmake-build*/
 CMakeLists.txt
 sandbox/
+vendor/sdl3/ttf/SDL3_ttf.lib
+vendor/sdl3/ttf/SDL3_ttf.dll
