@@ -4,6 +4,11 @@ package all
 // Imports every package
 // This is useful for knowing what exists and producing documentation with `odin doc`
 
+@(require) import "core:archive"
+@(require) import "core:archive/sevenz"
+@(require) import "core:archive/tar"
+@(require) import "core:archive/zip"
+
 @(require) import "core:bufio"
 @(require) import "core:bytes"
 
@@ -14,6 +19,14 @@ package all
 @(require) import "core:compress/shoco"
 @(require) import "core:compress/gzip"
 @(require) import "core:compress/zlib"
+@(require) import "core:compress/bzip2"
+@(require) import "core:compress/deflate"
+@(require) import "core:compress/filters"
+@(require) import "core:compress/lz4"
+@(require) import "core:compress/lzma"
+@(require) import "core:compress/ppmd"
+@(require) import "core:compress/xz"
+@(require) import pkzip_legacy "core:compress/pkzip-legacy"
 
 @(require) import "core:container/avl"
 @(require) import "core:container/bit_array"
@@ -59,6 +72,7 @@ package all
 @(require) import "core:crypto/sha3"
 @(require) import "core:crypto/shake"
 @(require) import "core:crypto/sm3"
+@(require) import "core:crypto/tls"
 @(require) import "core:crypto/tuplehash"
 @(require) import "core:crypto/x25519"
 @(require) import "core:crypto/x448"
@@ -92,6 +106,7 @@ package all
 
 @(require) import "core:image"
 @(require) import "core:image/bmp"
+@(require) import "core:image/bng"
 @(require) import "core:image/netpbm"
 @(require) import "core:image/png"
 @(require) import "core:image/qoi"

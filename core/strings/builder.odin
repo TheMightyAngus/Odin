@@ -156,14 +156,13 @@ builder_init :: proc{
 	builder_init_len,
 	builder_init_len_cap,
 }
-@(private)
 _builder_stream_proc :: proc(stream_data: rawptr, mode: io.Stream_Mode, p: []byte, offset: i64, whence: io.Seek_From) -> (n: i64, err: io.Error) {
 	b := (^Builder)(stream_data)
 	#partial switch mode {
 	case .Write:
 		n = i64(write_bytes(b, p))
 		if n < i64(len(p)) {
-			err = .EOF
+			err = .Short_Write
 		}
 		return
 	case .Size:
@@ -452,10 +451,7 @@ Example:
 
 */
 write_bytes :: proc(b: ^Builder, x: []byte, loc := #caller_location) -> (n: int, err: runtime.Allocator_Error) #optional_allocator_error {
-	n0 := len(b.buf)
-	append(&b.buf, ..x, loc=loc) or_return
-	n1 := len(b.buf)
-	return n1-n0, nil
+	return append(&b.buf, ..x, loc=loc)
 }
 
 
@@ -496,15 +492,11 @@ Output:
 
 */
 write_rune :: proc(b: ^Builder, r: rune, loc := #caller_location) -> (n: int, err: runtime.Allocator_Error) #optional_allocator_error {
-	n0 := len(b.buf)
 	if r < utf8.RUNE_SELF {
-		append(&b.buf, cast(byte)r, loc) or_return
-	} else {
-		buf, w := utf8.encode_rune(r)
-		append(&b.buf, ..buf[:w], loc=loc) or_return
+		return append(&b.buf, cast(byte)r, loc)
 	}
-	n1 := len(b.buf)
-	return n1-n0, nil
+	buf, w := utf8.encode_rune(r)
+	return append(&b.buf, ..buf[:w], loc=loc)
 }
 
 
@@ -611,8 +603,9 @@ distinguish malformed sequences from literal replacement characters, so both are
 The backing dynamic array may be fixed in capacity or fail to resize; `n` states the number actually written.
 */
 write_string16 :: proc(b: ^Builder, str: string16, loc := #caller_location) -> (n: int, err: runtime.Allocator_Error) #optional_allocator_error {
-	result := strconv.write_string16_dynamic_array(&b.buf, str, loc=loc) or_return
-	return len(result), nil
+	n0 := len(b.buf)
+	_, err = strconv.write_string16_dynamic_array(&b.buf, str, loc=loc)
+	return len(b.buf)-n0, err
 }
 
 
@@ -704,8 +697,9 @@ Output:
 
 */
 write_quoted_string :: proc(b: ^Builder, str: string, quote: byte = '"', options: strconv.Rune_Escaping_Options = nil, loc := #caller_location) -> (n: int, err: runtime.Allocator_Error) #optional_allocator_error {
-	result := strconv.quote_string_dynamic_array(&b.buf, str, quote, options = options, loc = loc) or_return
-	return len(result), nil
+	n0 := len(b.buf)
+	_, err = strconv.quote_string_dynamic_array(&b.buf, str, quote, options = options, loc = loc)
+	return len(b.buf)-n0, err
 }
 
 
@@ -737,8 +731,9 @@ distinguish malformed sequences from literal replacement characters, so both are
 The backing dynamic array may be fixed in capacity or fail to resize; `n` states the number actually written.
 */
 write_quoted_string16 :: proc(b: ^Builder, str: string16, quote: byte = '"', options: strconv.Rune_Escaping_Options = nil, loc := #caller_location) -> (n: int, err: runtime.Allocator_Error) #optional_allocator_error {
-	result := strconv.quote_string16_dynamic_array(&b.buf, str, quote, options = options, loc = loc) or_return
-	return len(result), nil
+	n0 := len(b.buf)
+	_, err = strconv.quote_string16_dynamic_array(&b.buf, str, quote, options = options, loc = loc)
+	return len(b.buf)-n0, err
 }
 
 
@@ -893,14 +888,53 @@ Returns:
 - n: The number of characters written
 - err: An allocator error if one occured, `nil` otherwise.
 */
-write_float :: proc(b: ^Builder, f: f64, fmt: byte, prec, bit_size: int, always_signed := false, loc := #caller_location) -> (n: int, err: runtime.Allocator_Error) #optional_allocator_error {
+write_float :: #force_no_inline proc(b: ^Builder, f: f64, fmt: byte, prec, bit_size: int, always_signed := false, loc := #caller_location) -> (n: int, err: runtime.Allocator_Error) #optional_allocator_error {
 	flags: strconv.Float_Flags
 	if always_signed {
 		flags |= { .Plus }
 	}
-	buf: [384]byte
-	s := strconv.write_float(buf[:], f, fmt, prec, bit_size, flags)
-	return write_string(b, s, loc=loc)
+	p := prec
+	zeros := 0
+	switch fmt {
+	case 'f', 'F':
+		if p > 1074 {
+			zeros = p - 1074
+			p = 1074
+		}
+	case 'e', 'E':
+		if p > 767 {
+			zeros = p - 767
+			p = 767
+		}
+	case 'g', 'G':
+		p = min(p, 767)
+	}
+	buf: [1385]byte = ---
+	s := strconv.write_float(buf[:], f, fmt, p, bit_size, flags)
+	if zeros == 0 || len(s) == 0 || s[len(s)-1] < '0' || s[len(s)-1] > '9' {
+		return write_string(b, s, loc=loc)
+	}
+	head, tail := s, ""
+	if fmt == 'e' || fmt == 'E' {
+		i := last_index_byte(s, fmt)
+		head, tail = s[:i], s[i:]
+	}
+	m: int
+	m, err = write_string(b, head, loc=loc)
+	n += m
+	if err != nil {
+		return
+	}
+	for _ in 0..<zeros {
+		m, err = write_byte(b, '0', loc=loc)
+		n += m
+		if err != nil {
+			return
+		}
+	}
+	m, err = write_string(b, tail, loc=loc)
+	n += m
+	return
 }
 /*
 Writes a f16 value to the Builder and returns the number of characters written
@@ -922,7 +956,7 @@ write_f16 :: proc(b: ^Builder, f: f16, fmt: byte, always_signed := false, loc :=
 	if always_signed {
 		flags |= { .Plus }
 	}
-	buf: [384]byte
+	buf: [384]byte = ---
 	s := strconv.write_float(buf[:], f64(f), fmt, 2*size_of(f), 8*size_of(f), flags)
 	return write_string(b, s, loc=loc)
 }
@@ -964,7 +998,7 @@ write_f32 :: proc(b: ^Builder, f: f32, fmt: byte, always_signed := false, loc :=
 	if always_signed {
 		flags |= { .Plus }
 	}
-	buf: [384]byte
+	buf: [384]byte = ---
 	s := strconv.write_float(buf[:], f64(f), fmt, 2*size_of(f), 8*size_of(f), flags)
 	return write_string(b, s, loc=loc)
 }
@@ -988,7 +1022,7 @@ write_f64 :: proc(b: ^Builder, f: f64, fmt: byte, always_signed := false, loc :=
 	if always_signed {
 		flags |= { .Plus }
 	}
-	buf: [384]byte
+	buf: [384]byte = ---
 	s := strconv.write_float(buf[:], f64(f), fmt, 2*size_of(f), 8*size_of(f), flags)
 	return write_string(b, s, loc=loc)
 }
@@ -1007,7 +1041,7 @@ Returns:
 - err: An allocator error if one occured, `nil` otherwise.
 */
 write_u64 :: proc(b: ^Builder, i: u64, base: int = 10, loc := #caller_location) -> (n: int, err: runtime.Allocator_Error) #optional_allocator_error {
-	buf: [32]byte
+	buf: [64]byte
 	s := strconv.write_bits(buf[:], i, base, false, 64, strconv.digits, nil)
 	return write_string(b, s, loc=loc)
 }
@@ -1026,7 +1060,7 @@ Returns:
 - err: An allocator error if one occured, `nil` otherwise.
 */
 write_i64 :: proc(b: ^Builder, i: i64, base: int = 10, loc := #caller_location) -> (n: int, err: runtime.Allocator_Error) #optional_allocator_error {
-	buf: [32]byte
+	buf: [65]byte
 	s := strconv.write_bits(buf[:], u64(i), base, true, 64, strconv.digits, nil)
 	return write_string(b, s, loc=loc)
 }

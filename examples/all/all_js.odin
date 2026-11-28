@@ -4,6 +4,11 @@ package all
 // Imports "every" package
 // This is useful for knowing what exists and producing documentation with `odin doc`
 
+@(require) import "core:archive"
+@(require) import "core:archive/sevenz"
+@(require) import "core:archive/tar"
+@(require) import "core:archive/zip"
+
 @(require) import "core:bufio"
 @(require) import "core:bytes"
 @(require) import "core:c"
@@ -12,6 +17,8 @@ package all
 @(require) import "core:compress/shoco"
 // @(require) import "core:compress/gzip"
 @(require) import "core:compress/zlib"
+@(require) import "core:compress/bzip2"
+@(require) import pkzip_legacy "core:compress/pkzip-legacy"
 
 @(require) import "core:container/avl"
 @(require) import "core:container/bit_array"
@@ -85,6 +92,7 @@ package all
 
 @(require) import "core:image"
 @(require) import "core:image/bmp"
+@(require) import "core:image/bng"
 @(require) import "core:image/netpbm"
 @(require) import "core:image/png"
 @(require) import "core:image/qoi"
