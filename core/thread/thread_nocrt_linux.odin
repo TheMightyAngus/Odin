@@ -64,6 +64,9 @@ Nocrt_Stack :: struct #align(64) {
 	base: rawptr,
 	size: uint,
 	next: ^Nocrt_Stack,
+	// The thread's own default temporary allocator. `-no-crt` builds are `-no-thread-local`, so the runtime's
+	// `global_default_temp_allocator_data` is one arena shared by every thread; each thread gets this one instead.
+	temp: runtime.Default_Temp_Allocator,
 }
 
 @(private="file") _reap_mutex: sync.Mutex
@@ -114,9 +117,20 @@ _thread_entry :: proc "c" (arg: rawptr) {
 		init_context := t.init_context
 
 		// As on the pthread backend: select the context only after start, so `init_context` can be set until then.
-		context = _select_context_for_thread(init_context)
+		// `context` changes last only to the end of their block, so the thread's context is built first.
+		ctx := _select_context_for_thread(init_context)
+		stack := t.stack
+		when !runtime.NO_DEFAULT_TEMP_ALLOCATOR {
+			if ctx.temp_allocator.procedure == runtime.default_temp_allocator_proc {
+				ctx.temp_allocator.data = &stack.temp
+			}
+		}
+		context = ctx
 		defer {
 			_maybe_destroy_default_temp_allocator(init_context)
+			when !runtime.NO_DEFAULT_TEMP_ALLOCATOR {
+				runtime.default_temp_allocator_destroy(&stack.temp)
+			}
 			runtime.run_thread_local_cleaners()
 		}
 
