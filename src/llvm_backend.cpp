@@ -3434,6 +3434,12 @@ gb_internal lbProcedure *lb_create_main_procedure(lbModule *m, lbProcedure *star
 		name = str_lit("_start");
 		call_cleanup = false;
 	} else {
+		// Murk fork: a `-no-crt` test binary on Unix has no crt1 to call `main`, so the runner is generated
+		// as `_start_odin`, which the runtime's assembly `_start` calls with argc and argv. The test path
+		// ends in `runtime.exit`, so it never returns into that `_start`.
+		if (build_context.no_crt && build_context.command_kind == Command_test) {
+			name = str_lit("_start_odin");
+		}
 		has_args = true;
 		slice_init(&params->Tuple.variables, permanent_allocator(), 2);
 		params->Tuple.variables[0] = alloc_entity_param(nullptr, make_token_ident("argc"), t_i32,  false, true);

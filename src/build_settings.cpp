@@ -2785,7 +2785,8 @@ gb_internal bool init_build_paths(String init_filename) {
 
 	if (build_context.sanitizer_flags & SanitizerFlag_Thread) {
 		switch (build_context.metrics.os) {
-		case TargetOs_linux:
+		// Murk fork: Linux is left out because `base:runtime` has a syscall heap for `-no-crt` Linux builds
+		// (`heap_allocator_nocrt_linux.odin`), so the default allocator works there without a C runtime.
 		case TargetOs_darwin:
 		case TargetOs_freebsd:
 			break;
@@ -2798,7 +2799,8 @@ gb_internal bool init_build_paths(String init_filename) {
 	bool no_crt_checks_failed = false;
 	if (build_context.no_crt && !build_context.ODIN_DEFAULT_TO_NIL_ALLOCATOR && !build_context.ODIN_DEFAULT_TO_PANIC_ALLOCATOR) {
 		switch (build_context.metrics.os) {
-		case TargetOs_linux:
+		// Murk fork: Linux is left out because `base:runtime` has a syscall heap for `-no-crt` Linux builds
+		// (`heap_allocator_nocrt_linux.odin`), so the default allocator works there without a C runtime.
 		case TargetOs_darwin:
 		case TargetOs_freebsd:
 		case TargetOs_openbsd:

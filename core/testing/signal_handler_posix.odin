@@ -1,4 +1,4 @@
-#+build linux, darwin, netbsd, openbsd, freebsd
+#+build linux !nocrt, darwin, netbsd, openbsd, freebsd
 #+private
 package testing
 

@@ -6,7 +6,6 @@ import "core:io"
 import "core:time"
 import "core:sync"
 import "core:sys/linux"
-import "core:sys/posix"
 
 // Most implementations will EINVAL at some point when doing big writes.
 // In practice a read/write call would probably never read/write these big buffers all at once,
@@ -196,9 +195,10 @@ _is_tty :: proc "contextless" (f: ^File) -> bool {
 	}
 	impl := (^File_Impl)(f.impl)
 
-	// TODO: Replace `posix.isatty` with `tcgetattr(fd, &termios) == 0`
-	is_tty := posix.isatty(posix.FD(impl.fd))
-	return bool(is_tty)
+	// isatty(3) is tcgetattr succeeding: the TCGETS ioctl fills a termios (36 bytes on Linux) only for a terminal.
+	// Done here with the syscall, so `-no-crt` programs need no libc.
+	termios: [64]u8
+	return linux.ioctl(impl.fd, linux.TCGETS, uintptr(&termios)) == 0
 }
 
 _name :: proc(f: ^File) -> string {

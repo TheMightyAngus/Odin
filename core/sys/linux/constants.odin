@@ -409,6 +409,9 @@ MFD_HUGE_1GB        :: transmute(Memfd_Create_Flags)(u32(30) << MAP_HUGE_SHIFT)
 MFD_HUGE_2GB        :: transmute(Memfd_Create_Flags)(u32(31) << MAP_HUGE_SHIFT)
 MFD_HUGE_16GB       :: transmute(Memfd_Create_Flags)(u32(34) << MAP_HUGE_SHIFT)
 
+/* Get terminal attributes (struct termios); fails with ENOTTY on a file that is not a terminal */
+TCGETS     :: 0x5401
+
 /* Get window size */
 TIOCGWINSZ :: 0x5413
 

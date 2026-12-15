@@ -30,7 +30,9 @@ when ODIN_BUILD_MODE == .Dynamic {
 	main :: proc "c" (argc: i32, argv: [^]cstring) -> i32 {
 		return 0
 	}
-} else when !ODIN_TEST && !ODIN_NO_ENTRY_POINT {
+} else when !ODIN_NO_ENTRY_POINT && (!ODIN_TEST || ODIN_NO_CRT) {
+	// A `-no-crt` test binary links the same assembly `_start`; the compiler generates its `_start_odin`,
+	// which runs the test runner (Murk fork).
 	when ODIN_NO_CRT {
 		// NOTE(flysand): We need to start from assembly because we need
 		// to retrieve argc and argv from the stack
@@ -52,15 +54,17 @@ when ODIN_BUILD_MODE == .Dynamic {
 			@require foreign import entry "entry_unix_no_crt_riscv64.asm"
 			SYS_exit :: 93
 		}
-		@(link_name="_start_odin", linkage="strong", require)
-		_start_odin :: proc "c" (argc: i32, argv: [^]cstring) -> ! {
-			args__ = argv[:argc]
-			context = default_context()
-			when !ODIN_BEDROCK { #force_no_inline _startup_runtime() }
-			intrinsics.__entry_point()
-			when !ODIN_BEDROCK { #force_no_inline _cleanup_runtime() }
-			intrinsics.syscall(SYS_exit, 0)
-			unreachable()
+		when !ODIN_TEST {
+			@(link_name="_start_odin", linkage="strong", require)
+			_start_odin :: proc "c" (argc: i32, argv: [^]cstring) -> ! {
+				args__ = argv[:argc]
+				context = default_context()
+				when !ODIN_BEDROCK { #force_no_inline _startup_runtime() }
+				intrinsics.__entry_point()
+				when !ODIN_BEDROCK { #force_no_inline _cleanup_runtime() }
+				intrinsics.syscall(SYS_exit, 0)
+				unreachable()
+			}
 		}
 	} else {
 		@(link_name="main", linkage="strong", require)

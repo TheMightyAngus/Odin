@@ -7364,6 +7364,12 @@ gb_internal bool parse_build_tag(Token token_for_pos, String s) {
 				this_kind_correct = build_context.bedrock == !is_notted;
 				continue;
 			}
+			// Murk fork: `nocrt` selects files for `-no-crt` builds and `!nocrt` files for builds with a C runtime,
+			// so a package keeps its libc imports out of a no-CRT build, where `core:c/libc` refuses to load.
+			if (p == "nocrt") {
+				this_kind_correct = this_kind_correct && (build_context.no_crt == !is_notted);
+				continue;
+			}
 
 			Subtarget subtarget     = Subtarget_Invalid;
 			String    subtarget_str = {};

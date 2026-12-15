@@ -1,4 +1,4 @@
-#+build linux, darwin, freebsd, openbsd, netbsd
+#+build linux !nocrt, darwin, freebsd, openbsd, netbsd
 #+private
 package dynlib
 

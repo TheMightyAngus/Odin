@@ -10,9 +10,6 @@ import "core:slice"
 import "core:strings"
 import "core:strconv"
 import "core:sys/linux"
-import "core:sys/posix"
-
-_ :: posix // Used only on Android.
 
 PIDFD_UNASSIGNED  :: ~uintptr(0)
 
@@ -140,11 +137,8 @@ _process_info_by_pid :: proc(pid: int, selection: Process_Info_Fields, allocator
 
 		when ODIN_PLATFORM_SUBTARGET == .Android {
 			// NOTE(bill): Android's `/etc/passwd` is empty. bionic makes up the names of app users, like `u0_a184`.
-			pwd: posix.passwd
-			result: ^posix.passwd
-			buf: [1024]byte
-			if posix.getpwuid_r(posix.uid_t(s.uid), &pwd, &buf[0], len(buf), &result) == .NONE && result != nil {
-				info.username = strings.clone(string(pwd.pw_name), allocator) or_return
+			if name, ok := _android_username(s.uid); ok {
+				info.username = strings.clone(name, allocator) or_return
 				info.fields += {.Username}
 			}
 		} else {
