@@ -110,6 +110,11 @@ ODIN_NO_BOUNDS_CHECK            :: ODIN_NO_BOUNDS_CHECK
 ODIN_NO_CRT                     :: ODIN_NO_CRT
 
 /*
+	`true` if the `-no-thread-local` command line switch is passed, which makes `@(thread_local)` variables ordinary globals shared by every thread.
+*/
+ODIN_NO_THREAD_LOCAL            :: ODIN_NO_THREAD_LOCAL
+
+/*
 	`true` if the `-no-entry-point` command line switch is passed, which makes the declaration of a `main` procedure optional.
 */
 ODIN_NO_ENTRY_POINT             :: ODIN_NO_ENTRY_POINT

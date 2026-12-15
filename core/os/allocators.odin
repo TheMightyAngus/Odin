@@ -8,19 +8,29 @@ file_allocator :: proc() -> runtime.Allocator {
 	return heap_allocator()
 }
 
-@(private="file")
 MAX_TEMP_ARENA_COUNT :: 2
 @(private="file")
 MAX_TEMP_ARENA_COLLISIONS :: MAX_TEMP_ARENA_COUNT - 1
-@(private="file", thread_local)
-global_default_temp_allocator_arenas: [MAX_TEMP_ARENA_COUNT]runtime.Arena
 
-@(fini, private)
-temp_allocator_fini :: proc "contextless" () {
-	for &arena in global_default_temp_allocator_arenas {
-		runtime.arena_destroy(&arena)
+when ODIN_NO_THREAD_LOCAL && ODIN_OS == .Linux {
+	// With -no-thread-local a `thread_local` here would be one set of arenas shared by every thread.
+	// allocators_no_thread_local_linux.odin keeps a set per thread instead.
+} else {
+	@(private="file", thread_local)
+	global_default_temp_allocator_arenas: [MAX_TEMP_ARENA_COUNT]runtime.Arena
+
+	@(private)
+	temp_allocator_arenas :: #force_inline proc "contextless" () -> ^[MAX_TEMP_ARENA_COUNT]runtime.Arena {
+		return &global_default_temp_allocator_arenas
 	}
-	global_default_temp_allocator_arenas = {}
+
+	@(fini, private)
+	temp_allocator_fini :: proc "contextless" () {
+		for &arena in global_default_temp_allocator_arenas {
+			runtime.arena_destroy(&arena)
+		}
+		global_default_temp_allocator_arenas = {}
+	}
 }
 
 Temp_Allocator :: struct {
@@ -38,8 +48,9 @@ TEMP_ALLOCATOR_GUARD_END :: proc(temp: Temp_Allocator) {
 TEMP_ALLOCATOR_GUARD :: #force_inline proc(collisions: []runtime.Allocator, loc := #caller_location) -> Temp_Allocator {
 	assert(len(collisions) <= MAX_TEMP_ARENA_COLLISIONS, "Maximum collision count exceeded. MAX_TEMP_ARENA_COUNT must be increased!")
 	good_arena: ^runtime.Arena
+	arenas := temp_allocator_arenas()
 	for i in 0..<MAX_TEMP_ARENA_COUNT {
-		good_arena = &global_default_temp_allocator_arenas[i]
+		good_arena = &arenas[i]
 		for c in collisions {
 			if good_arena == c.data {
 				good_arena = nil
