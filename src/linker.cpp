@@ -740,6 +740,8 @@ try_cross_linking:;
 
 			gbString lib_str = gb_string_make(heap_allocator(), "");
 			defer (gb_string_free(lib_str));
+			// NOTE(murk): set when a library might be shared, so the program needs the system's dynamic loader.
+			bool links_system_or_shared_lib = false;
 
 			StringSet asm_files = {};
 			string_set_init(&asm_files, 64);
@@ -956,6 +958,7 @@ try_cross_linking:;
 								lib_str = append_quoted(lib_str, lib);
 								lib_str = gb_string_appendc(lib_str, " ");
 							} else if (is_shared && has_dir) {
+								links_system_or_shared_lib = true;
 								String dir  = directory_from_path(lib);
 								String name = filename_without_directory(lib);
 								if (dir.len == 0) {
@@ -967,11 +970,13 @@ try_cross_linking:;
 								lib_str = append_quoted(lib_str, name);
 								lib_str = gb_string_appendc(lib_str, " ");
 							} else if (is_static || is_shared) {
+								links_system_or_shared_lib = links_system_or_shared_lib || is_shared;
 								lib_str = gb_string_appendc(lib_str, " -l:");
 								lib_str = append_quoted(lib_str, lib);
 								lib_str = gb_string_appendc(lib_str, " ");
 							} else {
 								// dynamic or static system lib, just link regularly searching system library paths
+								links_system_or_shared_lib = true;
 								lib_str = gb_string_appendc(lib_str, " -l");
 								lib_str = append_quoted(lib_str, lib);
 								lib_str = gb_string_appendc(lib_str, " ");
@@ -1053,7 +1058,13 @@ try_cross_linking:;
 			}
 
 			if (build_context.build_mode == BuildMode_Executable && build_context.reloc_mode == RelocMode_PIC) {
-				if (build_context.metrics.os == TargetOs_linux) {
+				if (build_context.metrics.os == TargetOs_linux && build_context.no_crt && !is_android &&
+				    build_context.metrics.arch == TargetArch_amd64 && !links_system_or_shared_lib) {
+					// NOTE(murk): A -no-crt program that links no shared library needs no dynamic loader. It is linked
+					// as a static PIE: no PT_INTERP and no DT_NEEDED, and `_start` in entry_unix_no_crt_amd64.asm
+					// applies its own relative relocations, so it runs where no glibc loader is installed and keeps ASLR.
+					link_settings = gb_string_appendc(link_settings, "-static-pie ");
+				} else if (build_context.metrics.os == TargetOs_linux) {
 					// Linux does not enable PIE by default but required for ASLR
 					link_settings = gb_string_appendc(link_settings, "-pie ");
 				} else {
