@@ -3886,6 +3886,12 @@ gb_internal bool lb_apply_thread_local_model(LLVMValueRef value, String model) {
 		LLVMThreadLocalMode mode = LLVMGeneralDynamicTLSModel;
 		if (model == "default") {
 			mode = LLVMGeneralDynamicTLSModel;
+			// NOTE(murk): a -no-crt Linux executable sets up only its own TLS block (base/runtime/tls_nocrt_linux.odin)
+			// and has no `__tls_get_addr`, so its thread-local variables are reached FS-relative (local exec).
+			if (build_context.no_crt && build_context.metrics.os == TargetOs_linux &&
+			    build_context.build_mode == BuildMode_Executable) {
+				mode = LLVMLocalExecTLSModel;
+			}
 		} else if (model == "globaldynamic") {
 			mode = LLVMGeneralDynamicTLSModel;
 		} else if (model == "localdynamic") {

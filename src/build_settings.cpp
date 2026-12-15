@@ -2811,7 +2811,9 @@ gb_internal bool init_build_paths(String init_filename) {
 	}
 
 	if (build_context.no_crt && !build_context.no_thread_local) {
-		switch (build_context.metrics.os) {
+		// NOTE(murk): Linux amd64 -no-crt programs set up their own TLS (base/runtime/tls_nocrt_linux.odin).
+		bool own_tls = build_context.metrics.os == TargetOs_linux && build_context.metrics.arch == TargetArch_amd64;
+		switch (own_tls ? TargetOs_Invalid : build_context.metrics.os) {
 		case TargetOs_windows:
 		case TargetOs_linux:
 		case TargetOs_darwin:

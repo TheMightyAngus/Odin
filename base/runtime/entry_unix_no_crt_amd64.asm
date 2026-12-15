@@ -3,6 +3,7 @@ bits 64
 extern _start_odin
 extern _DYNAMIC:weak
 extern __ehdr_start:weak
+extern _odin_nocrt_tls_setup:weak
 global _start
 
 section .note.GNU-stack
@@ -133,6 +134,17 @@ _start:
     syscall
     hlt
 .relocated:
+    ;; Linux -no-crt programs set up their thread-local storage (base/runtime/tls_nocrt_linux.odin) from the initial
+    ;; stack before any Odin code runs; elsewhere the weak reference reads zero.
+    lea rax, [rel _odin_nocrt_tls_setup]
+    test rax, rax
+    jz .tls_ready
+    mov rbx, rsp
+    mov rdi, rsp
+    and rsp, -16
+    call rax
+    mov rsp, rbx
+.tls_ready:
     ;; Load argc into 1st param reg, argv into 2nd param reg
     pop rdi
     mov rsi, rsp

@@ -5,8 +5,9 @@ package thread
 // Murk fork (SN03C1): core:thread for `-no-crt` Linux programs, which have no pthreads. A thread is a clone(2) of
 // the process's memory, files and signal handlers on an anonymous mmap stack with a guard page below it; the kernel
 // writes the thread's id into the stack's record on creation (CLONE_PARENT_SETTID), clears it and wakes its futex on
-// exit (CLONE_CHILD_CLEARTID), and that is what `join` waits on. No TLS is set up: `-no-crt` builds are
-// `-no-thread-local`.
+// exit (CLONE_CHILD_CLEARTID), and that is what `join` waits on. When the program has thread-local storage, the
+// thread's TLS block and control block sit between the stack and that record, and CLONE_SETTLS points the thread at
+// them (base/runtime/tls_nocrt_linux.odin lays them out).
 //
 // A thread cannot unmap the stack it is running on, so a self-cleaning thread puts its stack on a list that later
 // `create` and `join` calls unmap once the kernel has cleared its id.
@@ -32,7 +33,7 @@ when ODIN_ARCH == .amd64 {
 
 @(default_calling_convention="c")
 foreign nocrt_clone {
-	_odin_nocrt_thread_clone :: proc(fn: proc "c" (arg: rawptr), arg: rawptr, stack_top: rawptr, flags: u64, ptid, ctid: ^i32) -> int ---
+	_odin_nocrt_thread_clone :: proc(fn: proc "c" (arg: rawptr), arg: rawptr, stack_top: rawptr, flags: u64, ptid, ctid: ^i32, tls: uintptr) -> int ---
 }
 
 _IS_SUPPORTED :: true
@@ -46,6 +47,7 @@ _MAX_THREAD_NAME_LENGTH :: 16 // the kernel's TASK_COMM_LEN, terminating NUL inc
 @(private="file") CLONE_THREAD         :: u64(0x00010000)
 @(private="file") CLONE_SYSVSEM        :: u64(0x00040000)
 @(private="file") CLONE_PARENT_SETTID  :: u64(0x00100000)
+@(private="file") CLONE_SETTLS         :: u64(0x00080000)
 @(private="file") CLONE_CHILD_CLEARTID :: u64(0x00200000)
 @(private="file") CLONE_FLAGS :: CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD | CLONE_SYSVSEM | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID
 
@@ -64,7 +66,7 @@ Nocrt_Stack :: struct #align(64) {
 	base: rawptr,
 	size: uint,
 	next: ^Nocrt_Stack,
-	// The thread's own default temporary allocator. `-no-crt` builds are `-no-thread-local`, so the runtime's
+	// The thread's own default temporary allocator. In a `-no-thread-local` build the runtime's
 	// `global_default_temp_allocator_data` is one arena shared by every thread; each thread gets this one instead.
 	temp: runtime.Default_Temp_Allocator,
 }
@@ -159,8 +161,9 @@ _create :: proc(procedure: Thread_Proc, priority: Thread_Priority, name: Maybe(s
 	_ = priority
 	_reap()
 
+	tls_size := (runtime.nocrt_tls_area_size() + 4095) &~ 4095
 	stack_size := _stack_size()
-	map_size := GUARD_SIZE + stack_size
+	map_size := GUARD_SIZE + stack_size + tls_size
 	base, map_err := linux.mmap(0, map_size, {.READ, .WRITE}, {.PRIVATE, .ANONYMOUS, .STACK})
 	if map_err != .NONE || base == nil {
 		return nil
@@ -184,7 +187,15 @@ _create :: proc(procedure: Thread_Proc, priority: Thread_Priority, name: Maybe(s
 	thread.name = name
 	thread.stack = stack
 
-	ret := _odin_nocrt_thread_clone(_thread_entry, thread, rawptr(stack), CLONE_FLAGS, &stack.tid, &stack.tid)
+	// The TLS area is the top tls_size bytes below the record; the stack starts below whatever it uses.
+	flags := CLONE_FLAGS
+	stack_top := uintptr(stack)
+	tp := runtime.nocrt_tls_thread_block(uintptr(stack))
+	if tp != 0 {
+		flags |= CLONE_SETTLS
+		stack_top = uintptr(stack) - uintptr(tls_size)
+	}
+	ret := _odin_nocrt_thread_clone(_thread_entry, thread, rawptr(stack_top), flags, &stack.tid, &stack.tid, tp)
 	if ret < 0 {
 		free(thread, thread.creation_allocator)
 		linux.munmap(base, map_size)

@@ -1,7 +1,7 @@
 // Murk fork (SN03C1): clone(2) for core:thread in -no-crt Linux programs (no pthread_create).
 //
-// i64 _odin_nocrt_thread_clone(fn: proc "c" (rawptr), arg: rawptr, stack_top: rawptr, flags: u64, ptid: ^i32, ctid: ^i32)
-//   x0 = fn, x1 = arg, x2 = stack_top, x3 = flags, x4 = ptid, x5 = ctid
+// i64 _odin_nocrt_thread_clone(fn: proc "c" (rawptr), arg: rawptr, stack_top: rawptr, flags: u64, ptid: ^i32, ctid: ^i32, tls: uintptr)
+//   x0 = fn, x1 = arg, x2 = stack_top, x3 = flags, x4 = ptid, x5 = ctid, x6 = tls (used with CLONE_SETTLS)
 //
 // The parent gets the new thread's id, or a negative errno. The child starts on stack_top, calls fn(arg) and leaves
 // with exit(0), which ends only its own thread. arm64's clone order is (flags, stack, parent_tid, tls, child_tid).
@@ -17,7 +17,7 @@ _odin_nocrt_thread_clone:
     mov  x0, x3
     mov  x1, x2
     mov  x2, x4
-    mov  x3, xzr
+    mov  x3, x6
     mov  x4, x5
     mov  x8, #220           // SYS_clone
     svc  #0
