@@ -1031,9 +1031,6 @@ _ :: win32
 import "vendor:x11/xlib"
 _ :: xlib
 
-import android "core:sys/android"
-_ :: android
-
 when ODIN_OS == .Windows {
 \tHINSTANCE           :: win32.HINSTANCE
 \tHWND                :: win32.HWND
@@ -1067,14 +1064,6 @@ when xlib.IS_SUPPORTED {
 \tXlibDisplay  :: struct {} // Opaque struct defined by Xlib
 \tXlibWindow   :: c.ulong
 \tXlibVisualID :: c.ulong
-}
-
-when ODIN_PLATFORM_SUBTARGET == .Android {
-\tANativeWindow   :: android.ANativeWindow
-\tAHardwareBuffer :: android.AHardwareBuffer
-} else {
-\tANativeWindow   :: struct {} // Opaque struct defined by the Android NDK
-\tAHardwareBuffer :: struct {} // Opaque struct defined by the Android NDK
 }
 
 xcb_visualid_t :: u32
