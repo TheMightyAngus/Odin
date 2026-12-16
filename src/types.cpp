@@ -3256,10 +3256,15 @@ gb_internal i64 target_max_atomic_size(void) {
 		return 8;
 	case TargetArch_arm64:
 		return 16;
+	case TargetArch_arm32:
+		// Armv6-M to Armv8-M have 32-bit exclusive monitors only; no LDREXD.
+		if (is_target_cortex_m()) {
+			return 4;
+		}
+		return 8;
 	case TargetArch_wasm32:
 	case TargetArch_wasm64p32:
 	case TargetArch_i386:
-	case TargetArch_arm32:
 	case TargetArch_riscv64:
 		return 8;
 	case TargetArch_riscv32:

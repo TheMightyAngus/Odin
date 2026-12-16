@@ -174,6 +174,7 @@ struct TargetMetrics {
 	isize          max_simd_align;
 	String         target_triplet;
 	TargetABIKind  abi;
+	String         default_microarch; // empty: the architecture's own default
 };
 
 enum Subtarget : u32 {
@@ -994,6 +995,49 @@ gb_global TargetMetrics target_freestanding_arm32 = {
 	4, 4, 8, 8,
 	str_lit("arm-none-eabihf"),
 };
+// Cortex-M: Thumb-only, no operating system. The triple fixes the float ABI (`eabi` is soft,
+// `eabihf` is hard) and the CPU name fixes the instruction set and the FPU. The triples
+// carry all four components: LLVM reads a module's triple without normalizing it, and in
+// `thumbv7em-none-eabihf` it takes `none` as the vendor and `eabihf` as the operating
+// system, so the environment stays unknown and code generation falls back to the soft-float
+// ABI around hardware FP instructions. `-unknown-none-` puts `eabihf` in the environment.
+//     Armv6-M    cortex-m0plus  no FPU        soft float    M0+, RP2040, STM32G0, MSPM0
+//     Armv7E-M   cortex-m4      fpv4-sp-d16   hard float    M4F, STM32F4, TM4C
+//     Armv7E-M   cortex-m7      fpv5-d16      hard float    M7, STM32H7, i.MX RT1060
+//     Armv8-M    cortex-m33     fpv5-sp-d16   hard float    M33 + DSP, RP2350, STM32U5, LPC55S69
+gb_global TargetMetrics target_freestanding_thumbv6m = {
+	TargetOs_freestanding,
+	TargetArch_arm32,
+	4, 4, 8, 8,
+	str_lit("thumbv6m-unknown-none-eabi"),
+	TargetABI_Default,
+	str_lit("cortex-m0plus"),
+};
+gb_global TargetMetrics target_freestanding_thumbv7em_sp = {
+	TargetOs_freestanding,
+	TargetArch_arm32,
+	4, 4, 8, 8,
+	str_lit("thumbv7em-unknown-none-eabihf"),
+	TargetABI_Default,
+	str_lit("cortex-m4"),
+};
+gb_global TargetMetrics target_freestanding_thumbv7em_dp = {
+	TargetOs_freestanding,
+	TargetArch_arm32,
+	4, 4, 8, 8,
+	str_lit("thumbv7em-unknown-none-eabihf"),
+	TargetABI_Default,
+	str_lit("cortex-m7"),
+};
+gb_global TargetMetrics target_freestanding_thumbv8m_main = {
+	TargetOs_freestanding,
+	TargetArch_arm32,
+	4, 4, 8, 8,
+	str_lit("thumbv8m.main-unknown-none-eabihf"),
+	TargetABI_Default,
+	str_lit("cortex-m33"),
+};
+
 gb_global TargetMetrics target_freestanding_riscv64 = {
 	TargetOs_freestanding,
 	TargetArch_riscv64,
@@ -1061,6 +1105,11 @@ gb_global NamedTargetMetrics named_targets[] = {
 
 	{ str_lit("freestanding_arm64"), &target_freestanding_arm64 },
 	{ str_lit("freestanding_arm32"), &target_freestanding_arm32 },
+
+	{ str_lit("freestanding_thumbv6m"),      &target_freestanding_thumbv6m      },
+	{ str_lit("freestanding_thumbv7em_sp"),  &target_freestanding_thumbv7em_sp  },
+	{ str_lit("freestanding_thumbv7em_dp"),  &target_freestanding_thumbv7em_dp  },
+	{ str_lit("freestanding_thumbv8m_main"), &target_freestanding_thumbv8m_main },
 
 	{ str_lit("freestanding_riscv64"), &target_freestanding_riscv64 },
 };
@@ -1200,6 +1249,18 @@ gb_internal bool is_arch_wasm(void) {
 		return true;
 	}
 	return false;
+}
+
+// A Cortex-M target: arm32 code that is Thumb only and has no operating system.
+gb_internal bool is_target_cortex_m(void) {
+	return build_context.metrics.arch == TargetArch_arm32 &&
+		string_starts_with(build_context.metrics.target_triplet, str_lit("thumb"));
+}
+
+// The AAPCS-VFP variant: floating point values travel in the VFP registers.
+gb_internal bool is_target_arm32_hard_float(void) {
+	return build_context.metrics.arch == TargetArch_arm32 &&
+		string_ends_with(build_context.metrics.target_triplet, str_lit("eabihf"));
 }
 
 gb_internal bool is_arch_x86(void) {

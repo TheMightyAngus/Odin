@@ -3359,6 +3359,10 @@ namespace lbAbiArm32 {
 			// Both sides are Odin, so the existing lowering is self-consistent; leave it alone.
 			return false;
 		}
+		if (!is_target_arm32_hard_float()) {
+			// AAPCS (soft float, `eabi`) has no VFP argument registers; aggregates ride in r0-r3.
+			return false;
+		}
 		LLVMTypeRef base_type = nullptr;
 		unsigned member_count = 0;
 		bool needs_coerce = false;
