@@ -236,7 +236,7 @@ gb_internal i32 linker_stage(LinkerData *gen) {
 			// NOTE(bill): Add these before the linking values
 			String extra_linker_flags = string_trim_whitespace(e->LibraryName.extra_linker_flags);
 			if (extra_linker_flags.len != 0) {
-				lib_str = gb_string_append_fmt(lib_str, " %.*s", LIT(extra_linker_flags));
+				lib_str = gb_string_append_fmt(lib_str, " %.*s ", LIT(extra_linker_flags));
 			}
 
 			for_array(i, e->LibraryName.paths) {
@@ -427,7 +427,7 @@ try_cross_linking:;
 				// NOTE(bill): Add these before the linking values
 				String extra_linker_flags = string_trim_whitespace(e->LibraryName.extra_linker_flags);
 				if (extra_linker_flags.len != 0) {
-					lib_str = gb_string_append_fmt(lib_str, " %.*s", LIT(extra_linker_flags));
+					lib_str = gb_string_append_fmt(lib_str, " %.*s ", LIT(extra_linker_flags));
 				}
 				for_array(i, e->LibraryName.paths) {
 					String lib = e->LibraryName.paths[i];
@@ -758,7 +758,7 @@ try_cross_linking:;
 				// NOTE(bill): Add these before the linking values
 				String extra_linker_flags = string_trim_whitespace(e->LibraryName.extra_linker_flags);
 				if (extra_linker_flags.len != 0) {
-					lib_str = gb_string_append_fmt(lib_str, " %.*s", LIT(extra_linker_flags));
+					lib_str = gb_string_append_fmt(lib_str, " %.*s ", LIT(extra_linker_flags));
 				}
 
 				if (build_context.metrics.os == TargetOs_darwin) {
