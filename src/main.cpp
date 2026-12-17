@@ -79,7 +79,7 @@ gb_global Timings global_timings = {0};
 #include "bug_report.cpp"
 
 #if defined(GB_SYSTEM_OSX) || defined(GB_SYSTEM_UNIX)
-int run_subprocess(const char *name, const char **args, bool honor_path = false, bool raise_signal = true);
+int run_subprocess(const char *name, const char **args, bool honor_path = false, int *term_signal = nullptr);
 #endif
 
 // NOTE(bill): 'name' is used in debugging and profiling modes
@@ -159,7 +159,7 @@ gb_internal i32 system_exec_command_line_app_internal(bool exit_on_err, char con
 	int argc;
 	char **argv = command_line_to_spawn_argv(cmd_line, &argc);
 
-	exit_code = run_subprocess(argv[0], cast(const char**)(argv), true, false);
+	exit_code = run_subprocess(argv[0], cast(const char**)(argv), true);
 	gb_free(gb_heap_allocator(), argv);
 #endif
 
@@ -184,13 +184,10 @@ extern char **environ;
 #endif
 
 #if defined(GB_SYSTEM_WINDOWS)
-PROCESS_INFORMATION pi = {0};
-
 BOOL WINAPI run_subprocess_ctrl_c_handler(DWORD signal) {
 	switch (signal) {
 	case CTRL_C_EVENT:
-		// Caught ctrl-c event from child process.
-		TerminateProcess(pi.hProcess, 0);
+		// The child gets this ctrl-c too; outlive it so its executable can be removed.
 		return true;
 	default:
 		return false;
@@ -227,6 +224,7 @@ int run_subprocess(String const &exe_name, wchar_t *after_double_dash_raw) {
 	cmd_line[n] = '\0';
 
 	STARTUPINFOW start_info = {gb_size_of(STARTUPINFOW)};
+	PROCESS_INFORMATION pi = {0};
 
 	int exit_code = 0;
 
@@ -268,9 +266,32 @@ int run_subprocess(String const &exe_name, wchar_t *after_double_dash_raw) {
 	return exit_code;
 }
 #else
-int run_subprocess(const char *name, const char **args, bool honor_path, bool raise_signal) {
+int run_subprocess(const char *name, const char **args, bool honor_path, int *term_signal) {
 	pid_t pid;
 	int status;
+
+	struct sigaction ignore = {};
+	ignore.sa_handler = SIG_IGN;
+	sigemptyset(&ignore.sa_mask);
+	struct sigaction old_int  = {};
+	struct sigaction old_quit = {};
+	sigaction(SIGINT,  &ignore, &old_int);
+	sigaction(SIGQUIT, &ignore, &old_quit);
+	defer ({
+		sigaction(SIGINT,  &old_int,  nullptr);
+		sigaction(SIGQUIT, &old_quit, nullptr);
+	});
+
+	sigset_t child_defaults;
+	sigemptyset(&child_defaults);
+	if (old_int.sa_handler  != SIG_IGN) sigaddset(&child_defaults, SIGINT);
+	if (old_quit.sa_handler != SIG_IGN) sigaddset(&child_defaults, SIGQUIT);
+
+	posix_spawnattr_t attr;
+	posix_spawnattr_init(&attr);
+	posix_spawnattr_setsigdefault(&attr, &child_defaults);
+	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF);
+	defer (posix_spawnattr_destroy(&attr));
 
 	char const *original_arg0 = args[0];
 	String exec_name = make_string_c(args[0]);
@@ -283,9 +304,9 @@ int run_subprocess(const char *name, const char **args, bool honor_path, bool ra
 	});
 
 	if (!honor_path) {
-		status = posix_spawn(&pid, name, NULL, NULL, (char *const *)args, environ);
+		status = posix_spawn(&pid, name, NULL, &attr, (char *const *)args, environ);
 	} else {
-		status = posix_spawnp(&pid, name, NULL, NULL, (char *const *)args, environ);
+		status = posix_spawnp(&pid, name, NULL, &attr, (char *const *)args, environ);
 	}
 	if (status != 0) {
 		gb_printf_err("Could not spawn subprocess: %s: %s\n", args[0], strerror(status));
@@ -304,14 +325,12 @@ int run_subprocess(const char *name, const char **args, bool honor_path, bool ra
 		if (WIFEXITED(status)) {
 			return WEXITSTATUS(status);
 		} else if (WIFSIGNALED(status)) {
-			if (!raise_signal) {
+			if (term_signal) {
+				*term_signal = WTERMSIG(status);
+			} else {
 				gb_printf_err("%s was terminated by signal %d\n", args[0], WTERMSIG(status));
-				return 128 + WTERMSIG(status);
 			}
-			struct rlimit limit = { 0, 0, };
-			setrlimit(RLIMIT_CORE, &limit);
-			raise(WTERMSIG(status));
-			return -1;
+			return 128 + WTERMSIG(status);
 		}
 	}
 	GB_PANIC("Subprocess failure");
@@ -562,7 +581,7 @@ enum BuildFlagKind {
 	BuildFlag_InternalModulePerFile,
 	BuildFlag_InternalCached,
 	BuildFlag_InternalNoInline,
-	BuildFlag_InternalByValue,
+	BuildFlag_InternalByReference,
 	BuildFlag_InternalWeakMonomorphization,
 	BuildFlag_InternalLLVMVerification,
 	BuildFlag_InternalLLVMNoSROA,
@@ -769,7 +788,7 @@ gb_internal bool parse_build_flags(Array<String> args) {
 	add_flag(&build_flags, BuildFlag_InternalModulePerFile,   str_lit("internal-module-per-file"),  BuildFlagParam_None,    Command_all);
 	add_flag(&build_flags, BuildFlag_InternalCached,          str_lit("internal-cached"),           BuildFlagParam_None,    Command_all);
 	add_flag(&build_flags, BuildFlag_InternalNoInline,        str_lit("internal-no-inline"),        BuildFlagParam_None,    Command_all);
-	add_flag(&build_flags, BuildFlag_InternalByValue,         str_lit("internal-by-value"),         BuildFlagParam_None,    Command_all);
+	add_flag(&build_flags, BuildFlag_InternalByReference,     str_lit("internal-by-reference"),     BuildFlagParam_None,    Command_all);
 	add_flag(&build_flags, BuildFlag_InternalWeakMonomorphization, str_lit("internal-weak-monomorphization"), BuildFlagParam_None, Command_all);
 	add_flag(&build_flags, BuildFlag_InternalLLVMVerification, str_lit("internal-ignore-llvm-verification"), BuildFlagParam_None, Command_all);
 	add_flag(&build_flags, BuildFlag_InternalLLVMNoSROA,      str_lit("internal-llvm-no-sroa"), BuildFlagParam_None, Command_all);
@@ -1938,8 +1957,8 @@ gb_internal bool parse_build_flags(Array<String> args) {
 						case BuildFlag_InternalNoInline:
 							build_context.internal_no_inline = true;
 							break;
-						case BuildFlag_InternalByValue:
-							build_context.internal_by_value = true;
+						case BuildFlag_InternalByReference:
+							build_context.internal_by_reference = true;
 							break;
 						case BuildFlag_InternalWeakMonomorphization:
 							build_context.internal_weak_monomorphization = true;
@@ -4781,6 +4800,10 @@ int main(int arg_count, char const **arg_ptr) {
 		return 0;
 	}
 
+	if (!link_tools_check(&build_context)) {
+		return 1;
+	}
+
 	String march = get_final_microarchitecture();
 	String default_features = get_default_features();
 	{
@@ -5116,6 +5139,7 @@ end_of_code_gen:;
 #if defined(GB_SYSTEM_WINDOWS)
 		int subprocess_res = run_subprocess(exe_name, after_double_dash_raw);
 #else
+		int term_signal = 0;
 		const char* exe_name_cstring = alloc_cstring(heap_allocator(), exe_name);
 		Array<const char *> run_args_cstring = array_make<const char *>(heap_allocator(), 0, run_args.count);
 		defer({
@@ -5129,11 +5153,8 @@ end_of_code_gen:;
 		}
 		array_add(&run_args_cstring, NULL);
 
-		int subprocess_res = run_subprocess(exe_name_cstring, run_args_cstring.data);
+		int subprocess_res = run_subprocess(exe_name_cstring, run_args_cstring.data, false, &term_signal);
 #endif
-		if (subprocess_res) {
-			gb_exit(subprocess_res);
-		}
 		if (!build_context.keep_executable) {
 			char const *filename = cast(char const *)exe_name.text;
 			gb_file_remove(filename);
@@ -5147,6 +5168,16 @@ end_of_code_gen:;
 					gb_file_remove(filename);
 				}
 			}
+		}
+#if !defined(GB_SYSTEM_WINDOWS)
+		if (term_signal) {
+			struct rlimit limit = { 0, 0, };
+			setrlimit(RLIMIT_CORE, &limit);
+			raise(term_signal);
+		}
+#endif
+		if (subprocess_res) {
+			gb_exit(subprocess_res);
 		}
 	}
 	return 0;

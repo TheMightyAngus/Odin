@@ -1,4 +1,4 @@
-#+build js, wasi, orca, murk
+#+build js, wasi, orca, uefi, murk
 package thread
 
 import "base:intrinsics"

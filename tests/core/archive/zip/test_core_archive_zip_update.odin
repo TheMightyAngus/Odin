@@ -188,7 +188,7 @@ test_update_modify :: proc(t: ^testing.T) {
 		{name = "d.bin",        type = .Regular,   content = text},
 		{name = "f.txt",        type = .Regular,   content = fresh},
 	}
-	when ODIN_OS != .Windows && ODIN_OS != .JS && ODIN_OS != .WASI {
+	when ODIN_OS != .Windows && ODIN_OS != .JS && ODIN_OS != .WASI && ODIN_OS != .UEFI {
 		private := os.Permissions{.Read_User, .Write_User}
 		testing.expect_value(t, os.chmod(p.path, private), nil)
 		if testing.expect_value(t, zip.update(&zw, p.path), nil) {
@@ -600,6 +600,9 @@ expect_damaged :: proc(t: ^testing.T, label: string, data: []u8, want: []Member_
 
 @(test)
 test_update_locks :: proc(t: ^testing.T) {
+	when !archive.FILE_LOCKS_SUPPORTED {
+		return
+	}
 	root, root_ok := update_root(t, "odin_zip_update_locks_*")
 	if !root_ok {
 		return
@@ -617,6 +620,19 @@ test_update_locks :: proc(t: ^testing.T) {
 		testing.expect_value(t, zip.update(&zw, p.path), archive.General_Error.Busy)
 		testing.expect_value(t, zip.create(&zw, p.path), archive.General_Error.Busy)
 		zip.close(&r1)
+	}
+	dir, dir_err := os.open(root)
+	if testing.expect_value(t, dir_err, nil) {
+		if testing.expect_value(t, zip.open(&r1, "locks.zip", vfs = dir), nil) {
+			testing.expect_value(t, zip.update(&zw, p.path), archive.General_Error.Busy)
+			zip.close(&r1)
+		}
+		if testing.expect_value(t, zip.update(&zw, p.path), nil) {
+			in_dir_err := zip.open(&r1, "locks.zip", vfs = dir)
+			testing.expectf(t, in_dir_err != nil, "an open in a directory while a writer holds the archive: %v", in_dir_err)
+			zip.close(&zw)
+		}
+		os.close(dir)
 	}
 	generic, generic_err := archive.open(p.path)
 	if testing.expect_value(t, generic_err, nil) {
@@ -680,6 +696,9 @@ test_update_crash_states :: proc(t: ^testing.T) {
 	record := journal_record(old)
 	want   := entry_states(before)
 	p := update_paths(root, "crash.zip")
+	dir, dir_err := os.open(root)
+	testing.expect_value(t, dir_err, nil)
+	defer os.close(dir)
 
 	for k in 0..=len(tw.ops) {
 		survivor := torn_survivor(&tw, k, u64(k) * 31 + 7)
@@ -687,6 +706,8 @@ test_update_crash_states :: proc(t: ^testing.T) {
 		testing.expect_value(t, os.write_entire_file(p.journal, record[:]), nil)
 		got, comment, err := state_path(p.path)
 		testing.expectf(t, err == nil && comment == "crash" && states_equal(got, want), "crash after op %d: open %v", k, err)
+		in_dir, in_dir_comment, in_dir_err := state_path("crash.zip", dir)
+		testing.expectf(t, in_dir_err == nil && in_dir_comment == "crash" && states_equal(in_dir, want), "crash after op %d: open in a directory %v", k, in_dir_err)
 		testing.expect(t, os.exists(p.journal), "a reader leaves the journal alone")
 		generic, generic_err := archive.open(p.path)
 		if testing.expectf(t, generic_err == nil, "crash after op %d: generic open %v", k, generic_err) {
@@ -834,9 +855,9 @@ test_no_sync :: proc(t: ^testing.T) {
 
 		r: zip.Reader
 		if testing.expect_value(t, zip.open(&r, tw.data[:]), nil) {
-			_, _, a, _ := zip.find(&r, "a.txt")
-			_, _, b, _ := zip.find(&r, "b.txt")
-			testing.expectf(t, a && b, "no_sync %v: a.txt %v, b.txt %v", no_sync, a, b)
+			_, a := zip.find(&r, "a.txt")
+			_, b := zip.find(&r, "b.txt")
+			testing.expectf(t, a == nil && b == nil, "no_sync %v: a.txt %v, b.txt %v", no_sync, a, b)
 			zip.close(&r)
 		}
 	}
@@ -1001,9 +1022,6 @@ test_update_corpus :: proc(t: ^testing.T) {
 
 @(test)
 test_update_large :: proc(t: ^testing.T) {
-	when SLIM_TESTS {
-		return
-	}
 	root, root_ok := update_root(t, "odin_zip_update_large_*")
 	if !root_ok {
 		return
@@ -1022,12 +1040,14 @@ test_update_large :: proc(t: ^testing.T) {
 		}
 		r: zip.Reader
 		if testing.expect_value(t, zip.open(&r, p.path), nil) {
-			fi, handle, ok, _ := zip.find(&r, "renamed.bin")
-			testing.expect(t, ok, "find renamed.bin")
+			fi, find_err := zip.find(&r, "renamed.bin")
+			testing.expect(t, find_err == nil, "find renamed.bin")
 			testing.expect_value(t, fi.size, 4_831_838_208)
-			d: Discard
-			testing.expect_value(t, zip.extract(&r, handle, discard_writer(&d)), nil)
-			testing.expect_value(t, d.count, 4_831_838_208)
+			when !SLIM_TESTS {
+				d: Discard
+				testing.expect_value(t, zip.extract(&r, fi.handle, discard_writer(&d)), nil)
+				testing.expect_value(t, d.count, 4_831_838_208)
+			}
 			zip.close(&r)
 		}
 		big_out, _ := os.read_entire_file(p.path, context.temp_allocator)
@@ -1074,13 +1094,13 @@ test_update_large :: proc(t: ^testing.T) {
 	if testing.expect_value(t, zip.open(&r, p.path), nil) {
 		defer zip.close(&r)
 		testing.expect_value(t, zip.info(&r).member_count, count)
-		_, _, gone, _ := zip.find(&r, first)
-		testing.expect(t, !gone, "the removed member is gone")
+		_, gone := zip.find(&r, first)
+		testing.expectf(t, gone == archive.General_Error.Not_Found, "the removed member is gone: %v", gone)
 		for name in ([]string{last, "appended.txt"}) {
-			_, handle, found, _ := zip.find(&r, name)
-			testing.expectf(t, found, "find %s", name)
+			fi, find_err := zip.find(&r, name)
+			testing.expectf(t, find_err == nil, "find %s", name)
 			d: Discard
-			testing.expect_value(t, zip.extract(&r, handle, discard_writer(&d)), nil)
+			testing.expect_value(t, zip.extract(&r, fi.handle, discard_writer(&d)), nil)
 		}
 	}
 }
@@ -1337,9 +1357,9 @@ state_bytes :: proc(data: []u8, use_stream := false) -> (members: []Member_State
 	return read_state(&r)
 }
 
-state_path :: proc(path: string) -> (members: []Member_State, comment: string, err: zip.Error) {
+state_path :: proc(path: string, vfs: ^os.File = nil) -> (members: []Member_State, comment: string, err: zip.Error) {
 	r: zip.Reader
-	zip.open(&r, path) or_return
+	zip.open(&r, path, vfs = vfs) or_return
 	defer zip.close(&r)
 	return read_state(&r)
 }

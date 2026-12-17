@@ -4,6 +4,7 @@ import "base:runtime"
 import "core:bytes"
 import "core:crypto"
 import "core:crypto/aes"
+import "core:crypto/cert_store"
 import "core:crypto/ecdh"
 import "core:crypto/ecdsa"
 import "core:crypto/ed25519"
@@ -25,8 +26,8 @@ import "core:thread"
 MAX_SERVER_RESPONSES_SIZE :: 256 * 1024
 
 // client_handshake performs a TLS handshake given an established
-// TCP connection (`net_socket`).  `trust_roots` is expected to be
-// populated with certificate authority certificates.
+// TCP connection (`net_socket`).  `store` holds the trusted roots;
+// nil verifies the server's chain against the operating system's.
 //
 // Debugging options (that destroy security):
 // - unsafe_skip_verify: Omits checking the certificate chain.
@@ -40,7 +41,7 @@ client_handshake :: proc(
 	socket:               ^Socket,
 	net_socket:           net.TCP_Socket,
 	host_name:            string,
-	trust_roots:          []^x509.Certificate,
+	store:                ^cert_store.Store = nil,
 	alpn_protocols:       []Alpn_Protocols = nil,
 	unsafe_skip_verify:   bool = false,
 	unsafe_secret_logger: ^os.File = nil,
@@ -54,7 +55,7 @@ client_handshake :: proc(
 		net_socket,
 		SUPPORTED_GROUPS,
 		host_name,
-		trust_roots,
+		store,
 		alpn_protocols,
 		unsafe_skip_verify,
 		unsafe_secret_logger,
@@ -72,7 +73,7 @@ _client_handshake :: proc(
 	net_socket:           net.TCP_Socket,
 	supported_groups:     []Named_Group,
 	host_name:            string,
-	trust_roots:          []^x509.Certificate,
+	store:                ^cert_store.Store,
 	alpn_protocols:       []Alpn_Protocols,
 	unsafe_skip_verify:   bool,
 	unsafe_secret_logger: ^os.File,
@@ -199,7 +200,7 @@ _client_handshake :: proc(
 			return Protocol_Error.Decode_Error
 		}
 
-		got_sni: bool
+		got_sni, got_supported_groups: bool
 		for l = buffer_unread_len(&msg_buf); l >= 4; l = buffer_unread_len(&msg_buf) {
 			// None of the buffer_read calls here can fail because we
 			// at least have the extension type/length, and explicitly
@@ -263,6 +264,33 @@ _client_handshake :: proc(
 					buffer_send_alert(&record_buf, socket, .Illegal_Parameter)
 					return Protocol_Error.Illegal_Parameter
 				}
+			case .Supported_Groups:
+				// RFC 9846 4.7.3.
+				//
+				//   As of TLS 1.3, servers are permitted to send the
+				//   "supported_groups" extension to the client. Clients
+				//   MUST NOT act upon any information found in
+				//   "supported_groups" prior to successful completion
+				//   of the handshake but MAY use the information learned
+				//   from a successfully completed handshake to change
+				//   what groups they use in their "key_share" extension
+				//   in subsequent connections.
+				if got_supported_groups {
+					buffer_send_alert(&record_buf, socket, .Illegal_Parameter)
+					return Protocol_Error.Illegal_Parameter
+				}
+				if len(extension_data) <= 4 || len(extension_data) % 2 != 0 {
+					// We reject `4` as a length because by definition,
+					// there must be at least one entry.
+					buffer_send_alert(&record_buf, socket, .Decode_Error)
+					return Protocol_Error.Decode_Error
+                }
+				groups_len := int(endian.unchecked_get_u16be(extension_data))
+				if groups_len != len(extension_data) - 2 {
+					buffer_send_alert(&record_buf, socket, .Decode_Error)
+					return Protocol_Error.Decode_Error
+				}
+				got_supported_groups = true
 			case:
 				buffer_send_alert(&record_buf, socket, .Illegal_Parameter)
 				return Protocol_Error.Illegal_Parameter
@@ -353,7 +381,7 @@ _client_handshake :: proc(
 			&msg_buf,
 			&record_buf,
 			host_name,
-			trust_roots,
+			store,
 			unsafe_skip_verify,
 			allocator,
 		)
@@ -405,7 +433,7 @@ _client_handshake :: proc(
 			buffer_send_alert(&record_buf, socket, .Decrypt_Error)
 			return Protocol_Error.Decode_Error
 		}
-		hash_algo := SIGNATURE_SCHEME_HASH[sig_algo]
+		hash_algo := signature_scheme_hash(sig_algo)
 		if sig_algo == nil || (hash_algo == .Invalid && sig_algo != .Ed25519) {
 			buffer_send_alert(&record_buf, socket, .Decrypt_Error)
 			return Protocol_Error.Decrypt_Error
@@ -422,7 +450,7 @@ _client_handshake :: proc(
 		append(&sig_msg, ..SERVER_CERTIFICATE_VERIFY_PREFIX[:])
 		append(&sig_msg, ..transcript_hash)
 
-		pk_type := SIGNATURE_SCHEME_TO_X509_PUBLIC_KEY[sig_algo]
+		pk_type := signature_scheme_to_x509_public_key(sig_algo)
 		if pk_type != leaf_cert.public_key_algorithm {
 			buffer_send_alert(&record_buf, socket, .Decrypt_Error)
 			return Protocol_Error.Decrypt_Error
@@ -537,16 +565,16 @@ _client_handshake :: proc(
 		return err
 	}
 	sync.wait_group_add(&socket._state.done, 2)
-	thread.create_and_start_with_poly_data(
-		socket,
-		worker_sender,
-		self_cleanup = true,
-	)
-	thread.create_and_start_with_poly_data(
-		socket,
-		worker_receiver,
-		self_cleanup = true,
-	)
+	socket._state.workers[0] = thread.create_and_start_with_poly_data(socket, worker_sender)
+	socket._state.workers[1] = thread.create_and_start_with_poly_data(socket, worker_receiver)
+	if socket._state.workers[0] == nil || socket._state.workers[1] == nil {
+		chan.close(socket._state.tx_chan)
+		chan.close(socket._state.rx_chan)
+		destroy_workers(socket)
+		destroy_channels(socket)
+		socket._state.done = {}
+		return runtime.Allocator_Error.Out_Of_Memory
+	}
 	socket._state.handshaked = true
 
 	return nil
@@ -1026,7 +1054,7 @@ extension_loop:
 		extension_data := buffer_read_opaque_bytes(buf, 2) or_return
 		extension_len := len(extension_data)
 
-		if CERTIFICATE_FORBIDDEN_EXTENSIONS[extension_type] {
+		if is_certificate_forbidden_extension(extension_type) {
 			buffer_send_alert(record_buf, socket, .Unsupported_Extension)
 			return nil, Protocol_Error.Unsupported_Extension
 		}
@@ -1117,7 +1145,7 @@ do_certificate :: proc(
 	buf:                ^Buffer,
 	record_buf:         ^Buffer,
 	host_name:          string,
-	trust_roots:        []^x509.Certificate,
+	store:              ^cert_store.Store,
 	unsafe_skip_verify: bool,
 	allocator:          runtime.Allocator,
 ) -> (leaf: x509.Certificate, leaf_data: []byte, err: Error) {
@@ -1188,16 +1216,7 @@ do_certificate :: proc(
 	}
 
 	// Validate the cert chain.
-	verify_opts := x509.Verify_Options{
-		roots         = trust_roots,
-		intermediates = cert_chain[:],
-		current_time  = time.now(),
-		dns_name      = host_name,
-		required_eku  = .Server_Auth,
-	}
-
-	verified_chain, cert_err := x509.verify_chain(&leaf, verify_opts, allocator)
-	if cert_err != nil {
+	if cert_err := cert_store.verify(store, &leaf, cert_chain[:], host_name, time.now(), allocator); cert_err != nil {
 		alert: Alert_Description
 		#partial switch cert_err {
 		case .Signature_Invalid, .Unsupported_Algorithm, .Not_Yet_Valid, .Expired:
@@ -1213,7 +1232,6 @@ do_certificate :: proc(
 		buffer_send_alert(record_buf, socket, alert)
 		return leaf, leaf_data, alert_to_error(.Fatal, alert)
 	}
-	delete(verified_chain, allocator)
 
 	return
 }

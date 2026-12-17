@@ -8,6 +8,7 @@
 #+build !wasi
 #+build !windows
 #+build !orca
+#+build !uefi
 #+build !murk
 package time
 

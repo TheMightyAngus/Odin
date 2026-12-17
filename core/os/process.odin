@@ -383,9 +383,17 @@ Process_Desc :: struct {
 	// The working directory of the process. If the string has length 0, the
 	// working directory is assumed to be the current working directory of the
 	// current process.
+	//
+	// It only sets where the new process starts: it is not used to find the
+	// executable.
 	working_dir: string,
 	// The command to run. Each element of the slice is a separate argument to
 	// the process. The first element of the slice would be the executable.
+	//
+	// A relative path to the executable, such as `./exe` or `bin/exe`, is
+	// resolved against the current working directory of the current process,
+	// not against `working_dir`. A plain name, such as `exe`, is looked up in
+	// `PATH` and in the current working directory of the current process.
 	command: []string,
 	// A slice of strings, each having the format `KEY=VALUE` representing the
 	// full environment that the child process will receive.
@@ -504,7 +512,7 @@ process_exec :: proc(
 				switch err {
 				case nil:
 					_, err = append(&stdout_b, ..buf[:n])
-				case .EOF, .Broken_Pipe:
+				case .EOF:
 					stdout_done = true
 					err = nil
 				}
@@ -520,7 +528,7 @@ process_exec :: proc(
 				switch err {
 				case nil:
 					_, err = append(&stderr_b, ..buf[:n])
-				case .EOF, .Broken_Pipe:
+				case .EOF:
 					stderr_done = true
 					err = nil
 				}

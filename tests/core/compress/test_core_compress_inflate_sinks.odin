@@ -7,7 +7,7 @@ import "core:io"
 import "core:math/rand"
 import "core:testing"
 
-INFLATE_SINKS_FUZZ :: #config(INFLATE_SINKS_FUZZ, 150)
+INFLATE_SINKS_FUZZ :: #config(INFLATE_SINKS_FUZZ, 40 when SLIM_TESTS else 150)
 
 Sink :: enum {
 	Writer,
@@ -55,7 +55,10 @@ inflate_sinks_round_trip :: proc(t: ^testing.T) {
 			append(&packed, ..trailer[:])
 
 			for kind in Stream_Kind {
-				for chunk in ([]int{0, 300, 32 * 1024, 1 << 20}) {
+				for chunk, i in ([]int{0, 300, 32 * 1024, 1 << 20}) {
+					if SLIM_TESTS && i != int(kind) {
+						continue
+					}
 					sinks_check(t, "round trip", format, kind, packed[:], options = {chunk_size = chunk})
 				}
 			}
@@ -326,9 +329,6 @@ inflate_sinks_empty_and_tiny :: proc(t: ^testing.T) {
 
 @(test)
 inflate_sinks_fuzz :: proc(t: ^testing.T) {
-	when SLIM_TESTS {
-		return
-	}
 	for _ in 0..<INFLATE_SINKS_FUZZ {
 		data: [dynamic]byte
 		defer delete(data)

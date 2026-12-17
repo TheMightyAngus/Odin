@@ -158,15 +158,12 @@ read_entire_file :: proc{
 
 /*
 	`read_entire_file_from_path` reads the entire named file `name` into memory allocated
-	with `allocator`.
+	with `allocator`. If `vfs` is set, `name` is resolved inside that directory or VFS root.
 	On an error nothing stays allocated, and `nil` is returned with the error.
 */
 @(require_results)
-read_entire_file_from_path :: proc(name: string, allocator: runtime.Allocator, loc := #caller_location) -> (data: []byte, err: Error) {
-	f, ferr := open(name)
-	if ferr != nil {
-		return nil, ferr
-	}
+read_entire_file_from_path :: proc(name: string, allocator: runtime.Allocator, loc := #caller_location, vfs: ^File = nil) -> (data: []byte, err: Error) {
+	f := open(name, vfs = vfs) or_return
 	defer close(f)
 	return read_entire_file_from_file(f=f, allocator=allocator, loc=loc)
 }
@@ -178,45 +175,36 @@ read_entire_file_from_path :: proc(name: string, allocator: runtime.Allocator, l
 @(require_results)
 read_entire_file_from_file :: proc(f: ^File, allocator: runtime.Allocator, loc := #caller_location) -> (data: []byte, err: Error) {
 	size: int
-	has_size := false
-	if size64, serr := file_size(f); serr == nil {
-		if i64(int(size64)) == size64 {
-			has_size = true
-			size = int(size64)
-		}
+	if size64, serr := file_size(f); serr == nil && i64(int(size64)) == size64 {
+		size = int(size64)
 	}
 
-	if has_size && size > 0 {
-		buf := non_zero_make([]byte, size, allocator, loc) or_return
-		total: int
-		for total < len(buf) {
-			n, read_err := read(f, buf[total:])
-			total += n
-			if read_err != nil {
-				if read_err != .EOF {
-					delete(buf, allocator, loc)
-					return nil, read_err
-				}
-				break
-			}
+	buf := make([dynamic]u8, 0, size, allocator, loc) or_return
+	_ = non_zero_resize(&buf, size, loc)
+
+	chunk: [1024]u8
+	total: int
+	for {
+		dst := buf[total:]
+		if len(dst) == 0 {
+			dst = chunk[:]
 		}
-		return buf[:total], nil
-	} else {
-		buffer: [1024]u8
-		out_buffer := make([dynamic]u8, 0, 0, allocator, loc) or_return
-		for {
-			n, read_err := read(f, buffer[:])
-			if _, append_err := non_zero_append_elems(&out_buffer, ..buffer[:n], loc=loc); append_err != nil {
-				delete(out_buffer, loc)
+		n, read_err := read(f, dst)
+		if raw_data(dst) == raw_data(chunk[:]) && n > 0 {
+			_ = non_zero_resize(&buf, total, loc)
+			if _, append_err := non_zero_append_elems(&buf, ..chunk[:n], loc=loc); append_err != nil {
+				delete(buf, loc)
 				return nil, append_err
 			}
-			if read_err != nil {
-				if read_err != .EOF && read_err != .Broken_Pipe {
-					delete(out_buffer, loc)
-					return nil, read_err
-				}
-				return out_buffer[:], nil
-			}
+			_ = non_zero_resize(&buf, cap(buf), loc)
+		}
+		total += n
+		if read_err == .EOF {
+			return buf[:total], nil
+		}
+		if read_err != nil {
+			delete(buf, loc)
+			return nil, read_err
 		}
 	}
 }
@@ -234,15 +222,16 @@ write_entire_file :: proc{
 /*
 	`write_entire_file_from_bytes` writes the contents of `data` into named file `name`.
 	It defaults with the permssions `perm := Permissions_Read_All + {.Write_User}`, and `truncate`s by default.
+	If `vfs` is set, `name` is resolved inside that directory or VFS root.
 	An error is returned if any is encountered.
 */
 @(require_results)
-write_entire_file_from_bytes :: proc(name: string, data: []byte, perm := Permissions_Read_All + {.Write_User}, truncate := true) -> Error {
+write_entire_file_from_bytes :: proc(name: string, data: []byte, perm := Permissions_Read_All + {.Write_User}, truncate := true, vfs: ^File = nil) -> Error {
 	flags := O_WRONLY|O_CREATE
 	if truncate {
 		flags |= O_TRUNC
 	}
-	f := open(name, flags, perm) or_return
+	f := open(name, flags, perm, vfs) or_return
 	_, err := write(f, data)
 	if cerr := close(f); cerr != nil && err == nil {
 		err = cerr
@@ -258,6 +247,6 @@ write_entire_file_from_bytes :: proc(name: string, data: []byte, perm := Permiss
 	An error is returned if any is encountered.
 */
 @(require_results)
-write_entire_file_from_string :: proc(name: string, data: string, perm := Permissions_Read_All + {.Write_User}, truncate := true) -> Error {
-	return write_entire_file(name, transmute([]byte)data, perm, truncate)
+write_entire_file_from_string :: proc(name: string, data: string, perm := Permissions_Read_All + {.Write_User}, truncate := true, vfs: ^File = nil) -> Error {
+	return write_entire_file_from_bytes(name, transmute([]byte)data, perm, truncate, vfs)
 }

@@ -49,8 +49,8 @@ demo :: proc() {
 						}
 					}
 				case .iTXt, .zTXt, .tEXt:
-					res, text_err := png.text(c)
-					if text_err == nil {
+					res, ok_text := png.text(c)
+					if ok_text {
 						if c.header.type == .iTXt {
 							fmt.printfln("[iTXt] %v (%v:%v): %v", res.keyword, res.language, res.keyword_localized, res.text)
 						} else {
@@ -83,8 +83,8 @@ demo :: proc() {
 						fmt.printfln("[cHRM] %v", res)
 					}
 				case .sPLT:
-					res, splt_err := png.splt(c)
-					if splt_err == nil {
+					res, ok_splt := png.splt(c)
+					if ok_splt {
 						fmt.printfln("[sPLT] %v", res)
 					}
 					png.splt_destroy(res)
@@ -93,14 +93,26 @@ demo :: proc() {
 						fmt.printfln("[sBIT] %v", res)
 					}
 				case .iCCP:
-					res, iccp_err := png.iccp(c)
-					if iccp_err == nil {
+					res, ok_iccp := png.iccp(c)
+					if ok_iccp {
 						fmt.printfln("[iCCP] %v", res)
 					}
 					png.iccp_destroy(res)
 				case .sRGB:
 					if res, ok_srgb := png.srgb(c); ok_srgb {
 						fmt.printfln("[sRGB] Rendering intent: %v", res)
+					}
+				case .cICP:
+					if res, ok_cicp := png.cicp(c); ok_cicp {
+						fmt.printfln("[cICP] %v", res)
+					}
+				case .mDCV:
+					if res, ok_mdcv := png.mdcv(c); ok_mdcv {
+						fmt.printfln("[mDCV] %v", res)
+					}
+				case .cLLI:
+					if res, ok_clli := png.clli(c); ok_clli {
+						fmt.printfln("[cLLI] %v", res)
 					}
 				case:
 					type := c.header.type
@@ -117,7 +129,7 @@ demo :: proc() {
 		if err = tga.save("out.tga", img); err == nil {
 			fmt.println("Saved decoded image.")
 		} else {
-			fmt.eprintfln("Error %v saving out.ppm.", err)
+			fmt.eprintfln("Error %v saving out.tga.", err)
 		}
 	}
 }

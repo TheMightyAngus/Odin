@@ -96,6 +96,13 @@ expect   :: proc(val, expected_val: $T) -> T ---
 likely   :: proc(val: $T) -> T where type_is_boolean(T) ---
 unlikely :: proc(val: $T) -> T where type_is_boolean(T) ---
 
+// For `#unroll(N, tail=...)`: how the elements left over from the groups of N are run
+Unroll_Tail :: enum {
+	Loop     = 0, // A loop of one copy (the default)
+	Unrolled = 1, // Up to N-1 copies, which leave the loop when nothing is left
+	None     = 2, // None may be left over. Leftovers panic like an index out of bounds, or are skipped without bounds checks.
+}
+
 // Linux and Darwin Only
 syscall :: proc(id: uintptr, args: ..uintptr) -> uintptr ---
 // FreeBSD, NetBSD, et cetera
@@ -385,8 +392,8 @@ simd_trunc   :: proc(a: #simd[N]any_float) -> #simd[N]any_float ---
 // rounding to the nearest integral value; if two values are equally near, rounds to the even one
 simd_nearest :: proc(a: #simd[N]any_float) -> #simd[N]any_float ---
 
-simd_approx_recip      :: proc(x: #simd[N]T) -> #simd[N]T where type_is_float(T)) ---
-simd_approx_recip_sqrt :: proc(x: #simd[N]T) -> #simd[N]T where type_is_float(T)) ---
+simd_approx_recip      :: proc(x: #simd[N]T) -> #simd[N]T where type_is_float(T) ---
+simd_approx_recip_sqrt :: proc(x: #simd[N]T) -> #simd[N]T where type_is_float(T) ---
 
 simd_to_bits        :: proc(v: #simd[N]T) -> #simd[N]Integer where size_of(T) == size_of(Integer), type_is_unsigned(Integer) ---
 simd_to_bits_signed :: proc(v: #simd[N]T) -> #simd[N]Integer where size_of(T) == size_of(Integer), !type_is_unsigned(Integer) ---
@@ -396,6 +403,11 @@ simd_lanes_reverse :: proc(a: #simd[N]T) -> #simd[N]T ---
 
 simd_lanes_rotate_left  :: proc(a: #simd[N]T, $offset: int) -> #simd[N]T ---
 simd_lanes_rotate_right :: proc(a: #simd[N]T, $offset: int) -> #simd[N]T ---
+
+// the rotates with zeroes shifted in, e.g. shift_left(a, 1) == {a[1], a[2], a[3], 0}
+// offset must not be negative. An offset of N or more gives all zeroes.
+simd_lanes_shift_left  :: proc(a: #simd[N]T, $offset: int) -> #simd[N]T ---
+simd_lanes_shift_right :: proc(a: #simd[N]T, $offset: int) -> #simd[N]T ---
 
 // return {b[0], a[1], b[2], a[3], ...}
 simd_odd_even :: proc(a, b: #simd[N]T) -> #simd[N]T ---

@@ -101,6 +101,14 @@ bzip2_round_trip :: proc(t: ^testing.T) {
 		}
 		append(&inputs, noise)
 	}
+	{
+		two_letters := make([]u8, 400_000)
+		r := rand.create(43)
+		for &b in two_letters {
+			b = 'a' + u8(rand.uint32(rand.default_random_generator(&r)) & 1)
+		}
+		append(&inputs, two_letters)
+	}
 
 	for input, i in inputs {
 		for level in ([]bzip2.Level{.Level_1, .Level_9}) {
@@ -367,17 +375,19 @@ bzip2_bomb_growth :: proc(t: ^testing.T) {
 
 @(test)
 bzip2_truncated :: proc(t: ^testing.T) {
-	data := bz_lcg(150_000, 20)
-	defer delete(data)
-	packed: [dynamic]u8
-	defer delete(packed)
-	testing.expect_value(t, bzip2.compress(&packed, data, .Level_1), nil)
+	for n in ([]int{100, 150_000}) {
+		data := bz_lcg(n, 20)
+		defer delete(data)
+		packed: [dynamic]u8
+		defer delete(packed)
+		testing.expect_value(t, bzip2.compress(&packed, data, .Level_1), nil)
 
-	for cut := 0; cut < len(packed); cut += 1 if cut < 64 || cut > len(packed) - 64 else 997 {
-		output: [dynamic]u8
-		defer delete(output)
-		err := bzip2.decompress(&output, packed[:cut])
-		testing.expectf(t, err != nil, "cut %v of %v decoded", cut, len(packed))
+		for cut := 0; cut < len(packed); cut += 1 if cut < 64 || cut > len(packed) - 64 else 997 {
+			output: [dynamic]u8
+			defer delete(output)
+			err := bzip2.decompress(&output, packed[:cut])
+			testing.expectf(t, err != nil, "%v bytes, cut %v of %v decoded", n, cut, len(packed))
+		}
 	}
 }
 
@@ -442,6 +452,11 @@ bzip2_format_errors :: proc(t: ^testing.T) {
 		b := valid
 		b.selector_mtf = {2}
 		append(&cases, Case{"selector past groups", b, compress.BZip2_Error.Invalid_Selector})
+	}
+	{
+		b := valid
+		b.n_selectors = 18_010
+		append(&cases, Case{"selectors past the maximum", b, nil})
 	}
 	{
 		b := valid
@@ -535,10 +550,27 @@ bzip2_format_errors :: proc(t: ^testing.T) {
 		if c.want == nil {
 			testing.expect_value(t, string(output[:]), "a")
 		}
+		for kind in Stream_Kind {
+			sinks_err := codec_sinks_check(t, c.name, .BZip2, kind, stream[:])
+			testing.expectf(t, (sinks_err == nil) == (c.want == nil), "%v, %v: %v, want %v", c.name, kind, sinks_err, c.want)
+		}
 	}
 	for c in cases {
 		if len(c.block.symbols) > 2 {
 			delete(c.block.symbols)
+		}
+	}
+	{
+		second := valid
+		second.crc = 1
+		stream := bz_stream('1', {valid, second})
+		defer delete(stream)
+		output: [dynamic]u8
+		defer delete(output)
+		testing.expect_value(t, bzip2.decompress(&output, stream[:]), compress.Error(compress.BZip2_Error.Block_Checksum_Failed))
+		for kind in Stream_Kind {
+			sinks_err := codec_sinks_check(t, "second block crc", .BZip2, kind, stream[:])
+			testing.expectf(t, sinks_err != nil, "second block crc, %v: accepted", kind)
 		}
 	}
 
@@ -582,4 +614,24 @@ bzip2_tiny_block_flood :: proc(t: ^testing.T) {
 	testing.expectf(t, err == nil, "%v", err)
 	testing.expect_value(t, len(output), len(blocks))
 	testing.expectf(t, elapsed < 2 * time.Second, "%v tiny blocks (%v bytes) took %v", len(blocks), len(stream), elapsed)
+}
+
+@(test)
+bzip2_trailing_run :: proc(t: ^testing.T) {
+	want := "aaaa"
+	stream := bz_stream('9', []BZ_Block{{
+		crc      = bz_crc(transmute([]u8)want),
+		in_use   = {'a'},
+		n_groups = 2,
+		lengths  = {1, 2, 2},
+		symbols  = {1, 0, 2},
+	}})
+	defer delete(stream)
+	for kind in Stream_Kind {
+		testing.expect_value(t, codec_sinks_check(t, "trailing run", .BZip2, kind, stream[:]), nil)
+		output: [dynamic]byte
+		defer delete(output)
+		codec_memory_unpack(.BZip2, kind, stream[:], &output, -1, {}, nil, nil)
+		testing.expectf(t, string(output[:]) == want, "%v: %q", kind, string(output[:]))
+	}
 }

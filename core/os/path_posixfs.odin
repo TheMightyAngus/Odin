@@ -1,5 +1,5 @@
 #+private
-#+build linux, darwin, netbsd, freebsd, openbsd, wasi, murk
+#+build linux, darwin, netbsd, freebsd, openbsd, wasi, js, freestanding, orca, murk
 package os
 
 // This implementation is for all systems that have POSIX-compliant filesystem paths.

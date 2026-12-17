@@ -1554,13 +1554,15 @@ next_tick_poly3 :: #force_inline proc(p: $T, p2: $T2, p3: $T3, cb: $C/proc(op: ^
 
 Poll_Result :: enum i32 {
 	// The requested event is ready.
-	Ready,             
-    // The operation timed out before the event became ready.
+	Ready,
+	// The operation timed out before the event became ready.
 	Timeout,
 	// The socket was invalid.
 	Invalid_Argument,
-    // An unspecified error occurred.
+	// An unspecified error occurred.
 	Error,
+	// The operation was canceled via `cancel`.
+	Canceled,
 }
 
 Poll_Event :: enum {
@@ -2264,18 +2266,18 @@ File_Type :: enum {
 
 Stat :: struct {
 	// Handle to stat.
-	handle: Handle,
+	handle:        Handle,
+	// An error, if it occurred.
+	err:           FS_Error,
 
 	// The type of the file.
-	type:   File_Type,
+	type:          File_Type,
 	// Size of the file in bytes.
-	size:   i64        `fmt:"M"`,
-
-	// An error, if it occurred.
-	err:    FS_Error,
+	size:          i64       `fmt:"M"`,
+	last_modified: time.Time,
 
 	// Implementation specifics, private.
-	_impl:  _Stat `fmt:"-"`,
+	_impl:         _Stat     `fmt:"-"`,
 }
 
 /*
