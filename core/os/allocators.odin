@@ -11,22 +11,20 @@ file_allocator :: proc() -> runtime.Allocator {
 MAX_TEMP_ARENA_COUNT :: 2
 @(private="file")
 MAX_TEMP_ARENA_COLLISIONS :: MAX_TEMP_ARENA_COUNT - 1
-// A freestanding target may have no thread-local storage (the runtime has no default temp
-// allocator there for the same reason), so its arenas are ordinary globals.
-when ODIN_OS == .Freestanding {
-	@(private="file")
-	global_default_temp_allocator_arenas: [MAX_TEMP_ARENA_COUNT]runtime.Arena
-} else {
-	@(private="file", thread_local)
-	global_default_temp_allocator_arenas: [MAX_TEMP_ARENA_COUNT]runtime.Arena
-}
 
 when ODIN_NO_THREAD_LOCAL && ODIN_OS == .Linux {
 	// With -no-thread-local a `thread_local` here would be one set of arenas shared by every thread.
 	// allocators_no_thread_local_linux.odin keeps a set per thread instead.
 } else {
-	@(private="file", thread_local)
-	global_default_temp_allocator_arenas: [MAX_TEMP_ARENA_COUNT]runtime.Arena
+	// A freestanding target may have no thread-local storage (the runtime has no default temp
+	// allocator there for the same reason), so its arenas are ordinary globals.
+	when ODIN_OS == .Freestanding {
+		@(private="file")
+		global_default_temp_allocator_arenas: [MAX_TEMP_ARENA_COUNT]runtime.Arena
+	} else {
+		@(private="file", thread_local)
+		global_default_temp_allocator_arenas: [MAX_TEMP_ARENA_COUNT]runtime.Arena
+	}
 
 	@(private)
 	temp_allocator_arenas :: #force_inline proc "contextless" () -> ^[MAX_TEMP_ARENA_COUNT]runtime.Arena {
