@@ -23,3 +23,12 @@ _init_terminal :: proc "contextless" () {
 }
 
 _fini_terminal :: proc "contextless" () {}
+
+// Upstream's termination handler (15 December 2026). Written 19 December 2026. MurkOS does have Ctrl+C: the terminal
+// counts presses for whoever holds its latest foreground claim (murk_terminal_claim, murk_terminal_take_interrupts_for),
+// and a shell that holds it ends its foreground program with the process service's Interrupt. What a hosted program
+// lacks is a way to have a handler called while it does something else: it has one thread and no signal upcall. Until
+// MurkOS can call one, none is installed and the caller is told so, and Ctrl+C keeps ending the program.
+_set_termination_handler :: proc(handler: Termination_Handler, user_data: rawptr) -> bool {
+	return false
+}
