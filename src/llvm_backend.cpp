@@ -3045,6 +3045,25 @@ gb_internal char const *lb_lto_pre_link_passes(char const *passes) {
 	return gb_string_appendc(out, "function(annotation-remarks),\ncanonicalize-aliases,\nname-anon-globals,\nverify\n");
 }
 
+// LLVM's Xtensa backend selects no generic vector operations, yet the vectorizers still pack bytes into `<4 x i8>`
+// there, and selection then fails on the `<4 x i1>` of a vectorized condition. Leave both of them out.
+gb_internal char const *lb_scalar_passes(char const *passes) {
+	String const vectorizers[] = {
+		str_lit("\n\tloop-vectorize<no-interleave-forced-only;no-vectorize-forced-only;>,"),
+		str_lit("\n\tslp-vectorizer,"),
+	};
+
+	String s = make_string_c(passes);
+	gbString out = gb_string_make_reserve(temporary_allocator(), s.len);
+	for (String const &pass : vectorizers) {
+		isize at = string_index(s, pass);
+		GB_ASSERT_MSG(at >= 0, "The optimization pipeline must run `%.*s`", LIT(pass));
+		out = gb_string_append_length(out, s.text, at);
+		s = substring(s, at + pass.len, s.len);
+	}
+	return gb_string_append_length(out, s.text, s.len);
+}
+
 gb_internal bool lb_run_module_passes(lbLLVMModulePassWorkerData *wd, Array<char const *> const &passes) {
 	LLVMPassBuilderOptionsRef pb_options = LLVMCreatePassBuilderOptions();
 	defer (LLVMDisposePassBuilderOptions(pb_options));
@@ -3115,6 +3134,9 @@ gb_internal WORKER_TASK_PROC(lb_llvm_module_pass_worker_proc) {
 
 	#include "llvm_backend_passes.cpp"
 
+	if (build_context.metrics.arch == TargetArch_xtensa && build_context.optimization_level >= OptimizationLevel_Size) {
+		passes[passes.count-1] = lb_scalar_passes(passes[passes.count-1]);
+	}
 	if (build_context.lto_kind != LTO_None && build_context.optimization_level >= OptimizationLevel_Size) {
 		passes[passes.count-1] = lb_lto_pre_link_passes(passes[passes.count-1]);
 	}
