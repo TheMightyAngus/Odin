@@ -677,11 +677,23 @@ gb_internal bool lb_aggregate_field_value(lbFastIselLowering *s, LLVMValueRef v,
 		unsigned incoming_count = LLVMCountIncoming(v);
 		for (unsigned k = 0; k < incoming_count; k++) {
 			LLVMBasicBlockRef block = LLVMGetIncomingBlock(v, k);
-			s->store = LLVMGetBasicBlockTerminator(block);
 			LLVMValueRef field = nullptr;
-			if (!lb_aggregate_field_value(s, LLVMGetIncomingValue(v, k), path, depth, &field)) {
-				ok = false;
-				field = nullptr;
+
+			// A block with more than one edge to this one has an entry for each, and they must all be the same value.
+			// Finding the field again could build a second instruction for it (e.g. another `select`).
+			for (unsigned j = k; j > 0; j--) {
+				if (LLVMGetIncomingBlock(phi, j-1) == block) {
+					field = LLVMGetIncomingValue(phi, j-1);
+					break;
+				}
+			}
+
+			if (field == nullptr) {
+				s->store = LLVMGetBasicBlockTerminator(block);
+				if (!lb_aggregate_field_value(s, LLVMGetIncomingValue(v, k), path, depth, &field)) {
+					ok = false;
+					field = nullptr;
+				}
 			}
 			if (field == nullptr) {
 				field = LLVMGetUndef(field_type);
