@@ -51,6 +51,9 @@ gb_internal String get_default_microarchitecture() {
 		default_march = str_lit("pentium4");
 	} else if (build_context.metrics.arch == TargetArch_riscv64) {
 		default_march = str_lit("generic-rv64");
+	} else if (build_context.metrics.arch == TargetArch_arm32 && build_context.metrics.default_microarch.len > 0) {
+		// Cortex-M targets name their core: it fixes the instruction set and the FPU.
+		default_march = build_context.metrics.default_microarch;
 	} else if (build_context.metrics.arch == TargetArch_arm32) {
 		// The arm32 triple is `gnueabihf`, and the hard-float ABI passes floating point in the
 		// VFP registers. `generic` has no FPU at all. LLVM cannot honor the ABI its own
