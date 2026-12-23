@@ -258,6 +258,7 @@ shift_right :: proc(a: ^Decimal, k: uint) {
 }
 
 import "base:runtime"
+_ :: runtime // used only by println, which -no-rtti leaves out
 when !ODIN_NO_RTTI {
 	println :: proc(args: ..any) {
 		for arg, i in args {
